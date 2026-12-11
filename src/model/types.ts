@@ -1,7 +1,14 @@
 // Core data model. Everything here is plain JSON-serializable data
 // (image blobs live separately in IndexedDB, keyed by asset id).
 
-export type FramePreset = 'phone' | 'tablet' | 'desktop' | 'custom';
+export type FramePreset = 'phone' | 'tablet' | 'desktop' | 'letter' | 'a4' | 'slide-16x9' | 'slide-4x3' | 'custom';
+
+/** What is being designed. Changes presets, palette, wording and the export spec. */
+export type ProjectKind = 'ui' | 'document' | 'presentation';
+export const PROJECT_KINDS: ProjectKind[] = ['ui', 'document', 'presentation'];
+
+/** How literally the AI should follow the wireframe. */
+export type Fidelity = 'exact' | 'liberty';
 
 export interface Frame {
   preset: FramePreset;
@@ -21,6 +28,7 @@ export const SHAPE_TYPES = [
 ] as const;
 
 export const COMPONENT_TYPES = [
+  // original set
   'button',
   'input',
   'icon',
@@ -35,6 +43,56 @@ export const COMPONENT_TYPES = [
   'paragraph',
   'carousel',
   'modal',
+  // inputs & controls
+  'search',
+  'textarea',
+  'radio',
+  'slider',
+  'stepper',
+  'segmented',
+  'date-picker',
+  'file-upload',
+  'fab',
+  'link',
+  // navigation
+  'tabs',
+  'breadcrumb',
+  'pagination',
+  'menu',
+  'sidebar',
+  'footer',
+  'bottom-sheet',
+  // content & media
+  'divider',
+  'accordion',
+  'avatar',
+  'badge',
+  'chip',
+  'logo',
+  'image-placeholder',
+  'video',
+  'map',
+  'chart',
+  'table',
+  // feedback
+  'progress',
+  'spinner',
+  'rating',
+  'alert',
+  'toast',
+  'tooltip',
+  'skeleton',
+  // documents & slides
+  'bullet-list',
+  'numbered-list',
+  'quote',
+  'caption',
+  'stat',
+  'code-block',
+  'toc',
+  'page-header',
+  'page-footer',
+  'page-number',
 ] as const;
 
 export type ShapeType = (typeof SHAPE_TYPES)[number];
@@ -56,6 +114,8 @@ export interface WElement {
   label: string;
   /** Free-text note for the implementer. */
   note: string;
+  /** Request to the AI about this element ("make this red"). Not visible copy. */
+  prompt?: string;
   behaviors: Behavior[];
 
   // ---- type-specific props ----
@@ -74,8 +134,21 @@ export interface WElement {
   slideCount?: number;
   /** tabbar */
   tabCount?: number;
-  /** icon: what the icon depicts ("search", "menu") */
+  /** icon / fab: what the icon depicts ("search", "menu") */
   iconHint?: string;
+  /** tabs, segmented, breadcrumb, menu, sidebar, accordion: entries; table: column headers */
+  items?: string[];
+  /** tabs / segmented / sidebar: selected entry; accordion: expanded entry */
+  selectedIndex?: number;
+  /** slider & progress: 0–100 · stepper: number · rating: stars · pagination: current page */
+  value?: number;
+  /** rating: max stars · pagination: page count */
+  count?: number;
+  /** table */
+  rows?: number;
+  cols?: number;
+  /** button: primary | secondary | outline | text | destructive · chart: bar | line | pie · alert: info | success | warning | error */
+  variant?: string;
 }
 
 export type AssetRole = 'use-as-is' | 'reference-only';
@@ -163,6 +236,10 @@ export interface Page {
   id: string;
   name: string;
   elements: WElement[];
+  /** Speaker notes (slides) or notes about this page. */
+  notes?: string;
+  /** Request to the AI about this whole page or slide. */
+  prompt?: string;
 }
 
 export interface Project {
@@ -171,6 +248,8 @@ export interface Project {
   name: string;
   theme: Theme;
   frame: Frame;
+  kind: ProjectKind;
+  fidelity: Fidelity;
   /** In order; the first page is the start page. Always at least one. */
   pages: Page[];
   assets: Asset[];

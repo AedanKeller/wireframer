@@ -2,7 +2,8 @@ import { useEffect, useMemo, useState } from 'react';
 import { buildExportZip, downloadBlob, slug } from '../export/bundle';
 import { renderFramePng } from '../export/rasterize';
 import { buildSpec } from '../export/spec';
-import type { Project } from '../model/types';
+import { KIND_INFO, unitName } from '../model/defaults';
+import { PROJECT_KINDS, type Project } from '../model/types';
 import { createNewProject, deleteProject, listProjects, openProjectById } from '../storage/persistence';
 import { useStore } from '../store/store';
 
@@ -112,7 +113,8 @@ export function ExportDialog({ onClose, toast }: { onClose: () => void; toast: (
       )}
       <div className="modal-foot">
         <span className="muted small">
-          Bundle: {spec.pages.length > 1 ? `wireframes/ (${spec.pages.length} pages × 2 images)` : 'wireframe.png · wireframe-annotated.png'} ·
+          Mode: <b>{project.fidelity === 'exact' ? 'Exact' : 'Liberty'}</b> · Bundle:{' '}
+          {spec.pages.length > 1 ? `wireframes/ (${spec.pages.length} ${unitName(project.kind)}s × 2 images)` : 'wireframe.png · wireframe-annotated.png'} ·
           spec.md · design.json · assets/ ({spec.assetPaths.size} file{spec.assetPaths.size === 1 ? '' : 's'})
         </span>
         <div className="spacer" />
@@ -147,7 +149,7 @@ export function ProjectsDialog({ onClose }: { onClose: () => void }) {
             <div>
               <div>{p.name || 'Untitled'}</div>
               <div className="muted small">
-                {p.pages?.length ?? 1} page{(p.pages?.length ?? 1) === 1 ? '' : 's'} · {(p.pages ?? []).reduce((n, pg) => n + pg.elements.length, 0)} elements · {p.frame.width}×{p.frame.height} · {new Date(p.updatedAt).toLocaleString()}
+                {KIND_INFO[p.kind ?? 'ui'].label} · {p.pages?.length ?? 1} {unitName(p.kind ?? 'ui')}{(p.pages?.length ?? 1) === 1 ? '' : 's'} · {(p.pages ?? []).reduce((n, pg) => n + pg.elements.length, 0)} elements · {p.frame.width}×{p.frame.height} · {new Date(p.updatedAt).toLocaleString()}
               </div>
             </div>
             <div className="row gap">
@@ -176,16 +178,21 @@ export function ProjectsDialog({ onClose }: { onClose: () => void }) {
         ))}
       </div>
       <div className="modal-foot">
-        <div className="spacer" />
-        <button
-          className="primary"
-          onClick={async () => {
-            await createNewProject();
-            onClose();
-          }}
-        >
-          New project
-        </button>
+        <span className="muted small">New:</span>
+        <div className="new-kinds">
+          {PROJECT_KINDS.map((k) => (
+            <button
+              key={k}
+              className={k === 'ui' ? 'primary' : ''}
+              onClick={async () => {
+                await createNewProject(k);
+                onClose();
+              }}
+            >
+              {KIND_INFO[k].label}
+            </button>
+          ))}
+        </div>
       </div>
     </Modal>
   );

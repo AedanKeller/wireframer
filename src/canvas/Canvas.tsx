@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { ELEMENT_DEFAULTS, makeElement, TEXT_TYPES } from '../model/defaults';
+import { ELEMENT_DEFAULTS, ITEM_TYPES, makeElement, TEXT_TYPES } from '../model/defaults';
 import type { ElementType, WElement } from '../model/types';
 import { aabb, intersects, unionBox, type Box } from '../export/geometry';
 import { assetUrl } from '../storage/blobs';
@@ -559,8 +559,9 @@ export function resizeEl(o: WElement, handle: Handle, dx: number, dy: number, sh
 }
 
 function InlineEditor({ el, view }: { el: WElement; view: View }) {
-  const isText = TEXT_TYPES.has(el.type);
-  const initial = isText ? (el.text ?? '') : el.label;
+  const isItems = ITEM_TYPES.has(el.type);
+  const isText = !isItems && TEXT_TYPES.has(el.type);
+  const initial = isItems ? (el.items ?? []).join('\n') : isText ? (el.text ?? '') : el.label;
   const [value, setValue] = useState(initial);
   const ref = useRef<HTMLTextAreaElement>(null);
   const done = useRef(false);
@@ -571,19 +572,30 @@ function InlineEditor({ el, view }: { el: WElement; view: View }) {
   const finish = (save: boolean) => {
     if (done.current) return;
     done.current = true;
-    if (save && value !== initial) updateElement(el.id, isText ? { text: value } : { label: value });
+    if (save && value !== initial) {
+      if (isItems) {
+        const items = value
+          .split('\n')
+          .map((l) => l.trim())
+          .filter(Boolean);
+        const patch: Partial<WElement> = { items };
+        if (el.type === 'table') patch.cols = Math.max(1, items.length);
+        if ((el.selectedIndex ?? 0) >= items.length) patch.selectedIndex = Math.max(el.type === 'accordion' ? -1 : 0, items.length - 1);
+        updateElement(el.id, patch);
+      } else updateElement(el.id, isText ? { text: value } : { label: value });
+    }
     setState({ editingId: null });
   };
   const z = view.zoom;
   // Multi-line types take Enter as a newline (⌘Enter or clicking away commits).
-  const multiline = el.type === 'text' || el.type === 'paragraph' || el.type === 'sticky-note';
+  const multiline = isItems || el.type === 'text' || el.type === 'paragraph' || el.type === 'sticky-note' || el.type === 'textarea' || el.type === 'alert';
   const fontSize = (el.fontSize ?? (el.type === 'sticky-note' ? 13 : 15)) * z;
   return (
     <textarea
       ref={ref}
       className="inline-editor"
       value={value}
-      placeholder={isText ? 'Text' : 'Label'}
+      placeholder={isItems ? 'One item per line' : isText ? 'Text' : 'Label'}
       onChange={(e) => setValue(e.target.value)}
       onBlur={() => finish(true)}
       onKeyDown={(e) => {
@@ -598,7 +610,7 @@ function InlineEditor({ el, view }: { el: WElement; view: View }) {
         left: (el.x - view.x) * z,
         top: (el.y - view.y) * z,
         width: Math.max(el.w, 120) * z,
-        height: Math.max(el.h, 28) * z,
+        height: Math.max(el.h, isItems ? 96 : 28) * z,
         fontSize: Math.max(11, fontSize),
       }}
     />

@@ -7,6 +7,14 @@ This is a UI wireframe. Use wireframe.png for visual layout, this spec for struc
 
 \`wireframe-annotated.png\` is the same image with red \`#n\` tags that match the element numbers below.
 
+## Mode: Exact
+
+Follow this wireframe as closely as the medium allows.
+- Keep every element with its position, size, order, nesting and copy as given. Coordinates are targets, not suggestions.
+- Do not add, remove, merge, restyle or reorder elements or sections beyond what is needed to make it work (responsiveness, accessibility, real copy in place of placeholders).
+- Fill only what the wireframe leaves open (colors, fonts, placeholder imagery) from the Theme section, and keep it minimal.
+- \`AI request:\` lines always apply.
+
 ## How to read this spec
 
 - Coordinates are pixels in the 390×844 frame, origin top-left, written \`W×H @ x,y\`. Match these proportions and positions; make the build responsive where natural.
@@ -14,6 +22,7 @@ This is a UI wireframe. Use wireframe.png for visual layout, this spec for struc
 - Siblings are listed in reading order (top to bottom, then left to right). \`row:\` lists items that sit side by side.
 - The quoted name is the element label (or its visible text when it has no label). \`text:\` gives the exact visible copy when it differs.
 - \`behavior:\` lines are interactions and animations to implement. Durations and delays are suggestions; keep them.
+- \`AI request:\` lines are direct instructions from the designer about that element (for example "make this red"). They are not visible copy. Always apply them; where one conflicts with the wireframe or theme, the request wins.
 
 ## Theme
 

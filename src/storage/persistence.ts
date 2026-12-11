@@ -1,6 +1,6 @@
 import JSZip from 'jszip';
 import { newId, newProject } from '../model/defaults';
-import type { Asset, Project } from '../model/types';
+import type { Asset, Project, ProjectKind } from '../model/types';
 import { exportAssetPaths } from '../export/assets';
 import { assetBlob, loadAssetBlobs, storeAssetBlob } from './blobs';
 import { deleteBlob, deleteProjectRecord, getProject, listProjects as listProjectRecords, putProject } from './db';
@@ -18,8 +18,8 @@ export async function openProjectById(id: string): Promise<boolean> {
   return true;
 }
 
-export async function createNewProject() {
-  const p = newProject();
+export async function createNewProject(kind: ProjectKind = 'ui') {
+  const p = newProject(kind === 'ui' ? undefined : kind === 'document' ? 'Untitled document' : 'Untitled presentation', kind);
   await putProject(p);
   loadProject(p);
   localStorage.setItem(LAST_KEY, p.id);

@@ -24,6 +24,8 @@ export function project(elements: WElement[], extra: Partial<Project> = {}): Pro
     name: 'Fixture',
     theme: { styles: [], vibe: '' },
     frame: frameFromPreset('phone'),
+    kind: 'ui',
+    fidelity: 'exact',
     pages: [page('pg1', 'Home', elements)],
     assets: [],
     createdAt: 0,

@@ -30,6 +30,17 @@ export function FrameContent({ frame, elements, ctx, mode, refs, background = tr
               </text>
             </g>
           )}
+          {mode === 'edit' && !!el.prompt?.trim() && (
+            <g
+              transform={`translate(${Math.max(el.w, 0) - 10 - (el.behaviors.length ? (el.behaviors.length > 1 ? 36 : 28) : 0) - 26} -10)`}
+              style={{ pointerEvents: 'none' }}
+            >
+              <rect x={0} y={0} width={30} height={20} rx={10} fill="#e8710a" />
+              <text x={15} y={14} fontSize={11} fontWeight={700} fill="#fff" fontFamily={FONT} textAnchor="middle">
+                AI
+              </text>
+            </g>
+          )}
         </g>
       ))}
       {refs &&

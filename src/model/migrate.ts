@@ -28,6 +28,8 @@ export function migrateProject(input: unknown): Project {
       id: pg.id || newId('pg'),
       name: typeof pg.name === 'string' ? pg.name : `Page ${i + 1}`,
       elements: (Array.isArray(pg.elements) ? pg.elements : []).map(fixElement),
+      ...(typeof pg.notes === 'string' ? { notes: pg.notes } : {}),
+      ...(typeof pg.prompt === 'string' ? { prompt: pg.prompt } : {}),
     }));
   } else {
     pages = [{ id: newId('pg'), name: 'Home', elements: (Array.isArray(raw.elements) ? raw.elements : []).map(fixElement) }];
@@ -39,6 +41,8 @@ export function migrateProject(input: unknown): Project {
     version: 2,
     theme: { ...base.theme, ...(raw.theme ?? {}) },
     frame: raw.frame ?? base.frame,
+    kind: raw.kind === 'document' || raw.kind === 'presentation' ? raw.kind : 'ui',
+    fidelity: raw.fidelity === 'liberty' ? 'liberty' : 'exact',
     pages,
     assets: Array.isArray(raw.assets) ? raw.assets : [],
   };

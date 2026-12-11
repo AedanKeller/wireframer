@@ -1,8 +1,8 @@
 import { useEffect, useReducer, useRef, useState } from 'react';
 import { zoomApi } from '../canvas/Canvas';
-import { FRAME_PRESETS, frameFromPreset } from '../model/defaults';
-import type { FramePreset } from '../model/types';
-import { renameProject, setFrame } from '../store/actions';
+import { FRAME_PRESETS, frameFromPreset, KIND_INFO } from '../model/defaults';
+import { PROJECT_KINDS, type FramePreset, type ProjectKind } from '../model/types';
+import { renameProject, setFidelity, setFrame, setKind } from '../store/actions';
 import { breakCoalesce, getState, redo, setState, undo, useStore } from '../store/store';
 
 interface Props {
@@ -16,6 +16,8 @@ interface Props {
 export function TopBar({ onProjects, onOpenZip, onSaveZip, onExport, onCopySpec }: Props) {
   const name = useStore((s) => s.project.name);
   const frame = useStore((s) => s.project.frame);
+  const kind = useStore((s) => s.project.kind);
+  const fidelity = useStore((s) => s.project.fidelity);
   const canUndo = useStore((s) => s.canUndo);
   const canRedo = useStore((s) => s.canRedo);
   const gridSnap = useStore((s) => s.gridSnap);
@@ -46,15 +48,22 @@ export function TopBar({ onProjects, onOpenZip, onSaveZip, onExport, onCopySpec 
         ↷
       </button>
       <div className="divider" />
+      <select value={kind} title="What you are designing" onChange={(e) => setKind(e.target.value as ProjectKind)}>
+        {PROJECT_KINDS.map((k) => (
+          <option key={k} value={k}>
+            {KIND_INFO[k].label}
+          </option>
+        ))}
+      </select>
       <select
         value={frame.preset}
-        title="Frame"
+        title="Frame size"
         onChange={(e) => {
           const preset = e.target.value as FramePreset;
           setFrame(frameFromPreset(preset, { width: frame.width, height: frame.height }));
         }}
       >
-        {(Object.keys(FRAME_PRESETS) as (keyof typeof FRAME_PRESETS)[]).map((k) => (
+        {KIND_INFO[kind].presets.map((k) => (
           <option key={k} value={k}>
             {FRAME_PRESETS[k].label} {FRAME_PRESETS[k].width}×{FRAME_PRESETS[k].height}
           </option>
@@ -82,6 +91,22 @@ export function TopBar({ onProjects, onOpenZip, onSaveZip, onExport, onCopySpec 
         </button>
       </div>
       <div className="spacer" />
+      <div className="segmented fidelity" role="group" aria-label="How literally the AI should follow the wireframe">
+        <button
+          className={fidelity === 'exact' ? 'active' : ''}
+          onClick={() => fidelity !== 'exact' && setFidelity('exact')}
+          title="Exact: the AI follows the wireframe as drawn (positions, sizes, copy) with minimal changes"
+        >
+          Exact
+        </button>
+        <button
+          className={fidelity === 'liberty' ? 'active' : ''}
+          onClick={() => fidelity !== 'liberty' && setFidelity('liberty')}
+          title="Liberty: the wireframe is the idea; the AI fleshes it out and improves the layout and copy"
+        >
+          Liberty
+        </button>
+      </div>
       <button onClick={onCopySpec} title="Copy spec.md to clipboard">
         Copy spec
       </button>

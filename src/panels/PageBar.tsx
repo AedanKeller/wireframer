@@ -1,11 +1,16 @@
 import { useEffect, useRef, useState } from 'react';
 import { addPage, deletePage, duplicatePage, movePage, renamePage, switchPage } from '../store/actions';
+import { unitName } from '../model/defaults';
 import { useStore } from '../store/store';
 
 /** Page tabs above the canvas: switch, add, rename (double-click), and a menu for the rest. */
 export function PageBar() {
   const pages = useStore((s) => s.project.pages);
   const pageId = useStore((s) => s.pageId);
+  const kind = useStore((s) => s.project.kind);
+  const unit = unitName(kind);
+  const Unit = unitName(kind, true);
+  const isUi = kind === 'ui';
   const [renaming, setRenaming] = useState<string | null>(null);
   const [menuFor, setMenuFor] = useState<string | null>(null);
   const menuRef = useRef<HTMLDivElement>(null);
@@ -34,7 +39,7 @@ export function PageBar() {
             className={'page-tab' + (active ? ' active' : '')}
             onClick={() => switchPage(pg.id)}
             onDoubleClick={() => setRenaming(pg.id)}
-            title={i === 0 ? 'Start page · double-click to rename' : 'Double-click to rename'}
+            title={isUi && i === 0 ? 'Start page · double-click to rename' : 'Double-click to rename'}
           >
             {i === 0 && <span className="start-mark">⌂</span>}
             {renaming === pg.id ? (
@@ -46,7 +51,7 @@ export function PageBar() {
                 }}
               />
             ) : (
-              <span className="page-name">{pg.name || 'Untitled page'}</span>
+              <span className="page-name">{pg.name || `Untitled ${unit}`}</span>
             )}
             {active && renaming !== pg.id && (
               <button
@@ -69,7 +74,7 @@ export function PageBar() {
                   Duplicate
                 </button>
                 <button className="menu-item" disabled={i === 0} onClick={act(() => movePage(pg.id, -1))}>
-                  Move left{i === 1 ? ' (make start page)' : ''}
+                  Move left{isUi && i === 1 ? ' (make start page)' : ''}
                 </button>
                 <button className="menu-item" disabled={i === pages.length - 1} onClick={act(() => movePage(pg.id, 1))}>
                   Move right
@@ -78,20 +83,20 @@ export function PageBar() {
                   className="menu-item danger"
                   disabled={pages.length <= 1}
                   onClick={act(() => {
-                    if (pg.elements.length && !confirm(`Delete page “${pg.name}” and its ${pg.elements.length} elements? You can undo this with ⌘Z.`))
+                    if (pg.elements.length && !confirm(`Delete ${unit} “${pg.name}” and its ${pg.elements.length} elements? You can undo this with ⌘Z.`))
                       return;
                     deletePage(pg.id);
                   })}
                 >
-                  Delete page
+                  Delete {unit}
                 </button>
               </div>
             )}
           </div>
         );
       })}
-      <button className="add-page" title="Add a page" onClick={() => addPage()}>
-        + Page
+      <button className="add-page" title={`Add a ${unit}`} onClick={() => addPage()}>
+        + {Unit}
       </button>
     </div>
   );

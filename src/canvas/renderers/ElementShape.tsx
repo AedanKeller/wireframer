@@ -1,130 +1,9 @@
 import type { ReactNode } from 'react';
-import type { Asset, WElement } from '../../model/types';
-import { wrapText } from '../../util/text';
+import type { WElement } from '../../model/types';
+import { C, Caption, Chevron, Cross, Txt, Wrapped, type RenderCtx } from './primitives';
+import { MoreShape } from './MoreShapes';
 
-// Grayscale wireframe palette. The theme never affects the canvas.
-export const C = {
-  stroke: '#5f6368',
-  strokeLight: '#9aa0a6',
-  fill: '#f1f3f4',
-  fillDark: '#dadce0',
-  paper: '#ffffff',
-  text: '#3c4043',
-  textMuted: '#80868b',
-  sticky: '#fff4a8',
-  stickyStroke: '#d6b800',
-  ref: '#d93025',
-};
-export const FONT = 'Helvetica, Arial, sans-serif';
-
-export interface RenderCtx {
-  assetUrl: (assetId: string) => string | undefined;
-  assets: Asset[];
-}
-
-function Txt({
-  x,
-  y,
-  children,
-  size = 14,
-  anchor = 'start',
-  weight = 400,
-  fill = C.text,
-  baseline = 'central',
-}: {
-  x: number;
-  y: number;
-  children: ReactNode;
-  size?: number;
-  anchor?: 'start' | 'middle' | 'end';
-  weight?: number;
-  fill?: string;
-  baseline?: 'central' | 'hanging' | 'auto';
-}) {
-  return (
-    <text
-      x={x}
-      y={y}
-      fontSize={size}
-      fontFamily={FONT}
-      fontWeight={weight}
-      fill={fill}
-      textAnchor={anchor}
-      dominantBaseline={baseline}
-      style={{ userSelect: 'none' }}
-    >
-      {children}
-    </text>
-  );
-}
-
-/** Multi-line wrapped text block starting at (x, y) top. */
-function Wrapped({
-  text,
-  x,
-  y,
-  w,
-  h,
-  size,
-  weight = 400,
-  fill = C.text,
-  anchor = 'start',
-  lineHeight = 1.3,
-}: {
-  text: string;
-  x: number;
-  y: number;
-  w: number;
-  h: number;
-  size: number;
-  weight?: number;
-  fill?: string;
-  anchor?: 'start' | 'middle';
-  lineHeight?: number;
-}) {
-  const maxLines = Math.max(1, Math.floor(h / (size * lineHeight)));
-  const lines = wrapText(text, w, size, maxLines);
-  const tx = anchor === 'middle' ? x + w / 2 : x;
-  return (
-    <text fontSize={size} fontFamily={FONT} fontWeight={weight} fill={fill} textAnchor={anchor} style={{ userSelect: 'none' }}>
-      {lines.map((l, i) => (
-        <tspan key={i} x={tx} y={y + size * (0.95 + i * lineHeight)}>
-          {l || ' '}
-        </tspan>
-      ))}
-    </text>
-  );
-}
-
-function Caption({ el }: { el: WElement }) {
-  if (!el.label || el.w < 40 || el.h < 18) return null;
-  return (
-    <Txt x={8} y={8} size={11} fill={C.textMuted} baseline="hanging">
-      {el.label.length > 40 ? el.label.slice(0, 39) + '…' : el.label}
-    </Txt>
-  );
-}
-
-function Chevron({ x, y, dir, size = 6 }: { x: number; y: number; dir: 'down' | 'right' | 'left'; size?: number }) {
-  const s = size;
-  const d =
-    dir === 'down'
-      ? `M${x - s} ${y - s / 2} L${x} ${y + s / 2} L${x + s} ${y - s / 2}`
-      : dir === 'right'
-        ? `M${x - s / 2} ${y - s} L${x + s / 2} ${y} L${x - s / 2} ${y + s}`
-        : `M${x + s / 2} ${y - s} L${x - s / 2} ${y} L${x + s / 2} ${y + s}`;
-  return <path d={d} fill="none" stroke={C.stroke} strokeWidth={1.75} strokeLinecap="round" strokeLinejoin="round" />;
-}
-
-/** Placeholder "image" cross used by carousels. */
-function Cross({ w, h }: { w: number; h: number }) {
-  return (
-    <g stroke={C.strokeLight} strokeWidth={1}>
-      <line x1={0} y1={0} x2={w} y2={h} />
-      <line x1={w} y1={0} x2={0} y2={h} />
-    </g>
-  );
-}
+export { C, FONT, type RenderCtx } from './primitives';
 
 function linePts(el: WElement): [number, number, number, number] {
   const p = el.points ?? [0, 0, 1, 0];
@@ -254,15 +133,24 @@ export function ElementShape({ el, ctx }: { el: WElement; ctx: RenderCtx }) {
         </>
       );
     }
-    case 'button':
+    case 'button': {
+      // primary: filled · secondary: light fill · outline: border only · text: no box · destructive: dark + red-ish stroke
+      const v = el.variant ?? 'primary';
+      const fill = v === 'primary' ? C.text : v === 'secondary' ? C.fillDark : v === 'destructive' ? '#5f2120' : 'transparent';
+      const textFill = v === 'primary' || v === 'destructive' ? '#fff' : C.text;
       return (
         <>
-          <rect x={0} y={0} width={w} height={h} rx={Math.min(10, h / 2)} fill={C.fillDark} stroke={C.stroke} strokeWidth={1.5} />
-          <Txt x={w / 2} y={h / 2} anchor="middle" size={Math.min(16, Math.max(10, h * 0.34))} weight={600}>
+          {hit}
+          {v !== 'text' && (
+            <rect x={0} y={0} width={w} height={h} rx={Math.min(10, h / 2)} fill={fill} stroke={v === 'outline' ? C.text : C.stroke} strokeWidth={1.5} />
+          )}
+          <Txt x={w / 2} y={h / 2} anchor="middle" size={Math.min(16, Math.max(10, h * 0.34))} weight={600} fill={textFill}>
             {el.text ?? ''}
           </Txt>
+          {v === 'text' && <line x1={w / 2 - 20} y1={h / 2 + 10} x2={w / 2 + 20} y2={h / 2 + 10} stroke={C.textMuted} strokeWidth={1} />}
         </>
       );
+    }
     case 'input':
       return (
         <>
@@ -419,6 +307,8 @@ export function ElementShape({ el, ctx }: { el: WElement; ctx: RenderCtx }) {
           </g>
         </>
       );
+    default:
+      return <MoreShape el={el} ctx={ctx} />;
   }
 }
 

@@ -2,8 +2,12 @@ import { useMemo, useState } from 'react';
 import {
   EFFECT_INFO,
   FONT_SIZE_TYPES,
+  ITEM_TYPES,
+  SELECTABLE_TYPES,
+  VARIANTS,
   makeBehavior,
   STYLE_LABELS,
+  unitName,
   TEXT_TYPES,
   TRIGGER_LABELS,
   TYPE_NAMES,
@@ -33,6 +37,7 @@ import {
   updateAsset,
   updateBehavior,
   updateElement,
+  updatePage,
   updateTheme,
 } from '../store/actions';
 import { breakCoalesce, currentPage, setState, useStore, type PanelTab } from '../store/store';
@@ -61,7 +66,11 @@ export function RightPanel() {
         {tab === 'theme' ? (
           <ThemePanel />
         ) : selected.length === 0 ? (
-          <div className="empty">Select an element to edit its {tab === 'element' ? 'label, note and properties' : 'behaviors'}.</div>
+          tab === 'element' ? (
+            <PagePanel />
+          ) : (
+            <div className="empty">Select an element to edit its behaviors.</div>
+          )
         ) : !single ? (
           <div className="empty">
             {selected.length} elements selected.
@@ -84,9 +93,9 @@ export function RightPanel() {
 
 // ---------------- shared field helpers ----------------
 
-function Field({ label, children, hint }: { label: string; children: React.ReactNode; hint?: string }) {
+function Field({ label, children, hint, className }: { label: string; children: React.ReactNode; hint?: string; className?: string }) {
   return (
-    <label className="field">
+    <label className={'field' + (className ? ' ' + className : '')}>
       <span className="field-label">{label}</span>
       {children}
       {hint && <span className="field-hint">{hint}</span>}
@@ -112,6 +121,37 @@ function Num({ value, onChange, min, step = 1 }: { value: number; onChange: (n: 
 
 // ---------------- inspector ----------------
 
+/** Shown when nothing is selected: notes and AI requests for the current page or slide. */
+function PagePanel() {
+  const page = useStore((s) => currentPage(s));
+  const kind = useStore((s) => s.project.kind);
+  const Unit = unitName(kind, true);
+  const unit = unitName(kind);
+  return (
+    <div className="page-panel">
+      <div className="el-type">
+        {Unit}: {page.name || 'Untitled'}
+      </div>
+      <Field label={`AI request for this ${unit}`} hint={`Applies to the whole ${unit}. E.g. “make this feel calmer”, “add a testimonial section”.`} className="ai-request">
+        <textarea
+          rows={3}
+          value={page.prompt ?? ''}
+          placeholder={`Tell the AI what to do with this ${unit}…`}
+          onChange={(e) => updatePage(page.id, { prompt: e.target.value }, `${page.id}:prompt`)}
+          onBlur={breakCoalesce}
+        />
+      </Field>
+      <Field
+        label={kind === 'presentation' ? 'Speaker notes' : `${Unit} notes`}
+        hint={kind === 'presentation' ? 'What the presenter says on this slide. Exported as speaker notes.' : `Context about this ${unit} for the implementer (optional).`}
+      >
+        <textarea rows={kind === 'presentation' ? 6 : 3} value={page.notes ?? ''} onChange={(e) => updatePage(page.id, { notes: e.target.value }, `${page.id}:notes`)} onBlur={breakCoalesce} />
+      </Field>
+      <div className="muted small">Select an element to edit its label, AI request and properties.</div>
+    </div>
+  );
+}
+
 function Inspector({ el }: { el: WElement }) {
   const assets = useStore((s) => s.project.assets);
   const asset = el.type === 'image' ? assets.find((a) => a.id === el.assetId) : undefined;
@@ -135,13 +175,52 @@ function Inspector({ el }: { el: WElement }) {
       </Field>
 
       {isText && (
-        <Field label={el.type === 'input' ? 'Placeholder' : el.type === 'sticky-note' ? 'Note text' : 'Text'}>
+        <Field label={PLACEHOLDER_TYPES.has(el.type) ? 'Placeholder' : el.type === 'sticky-note' ? 'Note text' : el.type === 'alert' ? 'Message' : 'Text'}>
           <textarea
-            rows={el.type === 'paragraph' || el.type === 'sticky-note' ? 4 : 2}
+            rows={el.type === 'paragraph' || el.type === 'sticky-note' || el.type === 'alert' ? 4 : 2}
             value={el.text ?? ''}
             onChange={(e) => set({ text: e.target.value }, 'text')}
             onBlur={breakCoalesce}
           />
+        </Field>
+      )}
+
+      {ITEM_TYPES.has(el.type) && <ItemsField el={el} />}
+
+      {el.type !== 'sticky-note' && (
+        <Field label="AI request" hint="An instruction for the AI, not text on the page. E.g. “make this red”, “use a real photo of a forest”." className="ai-request">
+          <textarea
+            rows={2}
+            value={el.prompt ?? ''}
+            placeholder="Tell the AI what to do with this…"
+            onChange={(e) => set({ prompt: e.target.value }, 'prompt')}
+            onBlur={breakCoalesce}
+          />
+        </Field>
+      )}
+
+      {SELECTABLE_TYPES.has(el.type) && (el.items?.length ?? 0) > 0 && (
+        <Field label={el.type === 'accordion' ? 'Expanded section' : 'Selected item'}>
+          <select value={el.selectedIndex ?? -1} onChange={(e) => set({ selectedIndex: Number(e.target.value) }, 'sel')}>
+            {el.type === 'accordion' && <option value={-1}>None (all collapsed)</option>}
+            {el.items!.map((it, i) => (
+              <option key={i} value={i}>
+                {it}
+              </option>
+            ))}
+          </select>
+        </Field>
+      )}
+
+      {VARIANTS[el.type] && (
+        <Field label={el.type === 'chart' ? 'Chart type' : el.type === 'alert' ? 'Alert type' : 'Style'}>
+          <select value={el.variant ?? VARIANTS[el.type]![0]} onChange={(e) => set({ variant: e.target.value }, 'variant')}>
+            {VARIANTS[el.type]!.map((v) => (
+              <option key={v} value={v}>
+                {v[0].toUpperCase() + v.slice(1)}
+              </option>
+            ))}
+          </select>
         </Field>
       )}
 
@@ -218,6 +297,31 @@ function Inspector({ el }: { el: WElement }) {
             <Num value={el.tabCount ?? 4} min={1} onChange={(tabCount) => set({ tabCount: Math.round(tabCount) }, 'tabs')} />
           </Field>
         )}
+        {(el.type === 'slider' || el.type === 'progress') && (
+          <Field label="Value %">
+            <Num value={el.value ?? 0} min={0} onChange={(value) => set({ value: Math.min(100, Math.round(value)) }, 'value')} />
+          </Field>
+        )}
+        {el.type === 'stepper' && (
+          <Field label="Value">
+            <Num value={el.value ?? 0} onChange={(value) => set({ value: Math.round(value) }, 'value')} />
+          </Field>
+        )}
+        {(el.type === 'rating' || el.type === 'pagination') && (
+          <>
+            <Field label={el.type === 'rating' ? 'Stars' : 'Page'}>
+              <Num value={el.value ?? 1} min={0} onChange={(value) => set({ value: Math.min(el.count ?? 5, Math.round(value)) }, 'value')} />
+            </Field>
+            <Field label="Of">
+              <Num value={el.count ?? 5} min={1} onChange={(count) => set({ count: Math.round(count) }, 'count')} />
+            </Field>
+          </>
+        )}
+        {el.type === 'table' && (
+          <Field label="Rows">
+            <Num value={el.rows ?? 4} min={1} onChange={(rows) => set({ rows: Math.round(rows) }, 'rows')} />
+          </Field>
+        )}
         {(el.type === 'line' || el.type === 'arrow' || el.type === 'freehand') && (
           <Field label="Stroke">
             <Num value={el.strokeWidth ?? 2} min={1} onChange={(strokeWidth) => set({ strokeWidth }, 'stroke')} />
@@ -225,13 +329,13 @@ function Inspector({ el }: { el: WElement }) {
         )}
       </div>
 
-      {(el.type === 'toggle' || el.type === 'checkbox') && (
+      {(el.type === 'toggle' || el.type === 'checkbox' || el.type === 'radio') && (
         <label className="check">
           <input type="checkbox" checked={!!el.checked} onChange={(e) => set({ checked: e.target.checked }, 'checked')} />
-          {el.type === 'toggle' ? 'On' : 'Checked'}
+          {el.type === 'toggle' ? 'On' : el.type === 'radio' ? 'Selected' : 'Checked'}
         </label>
       )}
-      {el.type === 'icon' && (
+      {(el.type === 'icon' || el.type === 'fab') && (
         <Field label="Icon depicts" hint="e.g. search, menu, heart, profile">
           <input value={el.iconHint ?? ''} onChange={(e) => set({ iconHint: e.target.value }, 'icon')} onBlur={breakCoalesce} />
         </Field>
@@ -245,6 +349,42 @@ function Inspector({ el }: { el: WElement }) {
         </button>
       </div>
     </div>
+  );
+}
+
+const PLACEHOLDER_TYPES: ReadonlySet<string> = new Set(['input', 'search', 'textarea', 'date-picker']);
+
+/** One item per line; a draft keeps blank lines while typing so Enter works. */
+function ItemsField({ el }: { el: WElement }) {
+  const [draft, setDraft] = useState<string | null>(null);
+  const items = el.items ?? [];
+  const isTable = el.type === 'table';
+  return (
+    <Field
+      label={isTable ? 'Column headers (one per line)' : el.type === 'accordion' ? 'Section titles (one per line)' : 'Items (one per line)'}
+      hint="Or double-click the element on the canvas."
+    >
+      <textarea
+        rows={Math.min(8, Math.max(3, items.length + 1))}
+        value={draft ?? items.join('\n')}
+        onChange={(e) => {
+          setDraft(e.target.value);
+          const next = e.target.value
+            .split('\n')
+            .map((l) => l.trim())
+            .filter(Boolean);
+          const sel = el.selectedIndex ?? 0;
+          const patch: Partial<WElement> = { items: next };
+          if (isTable) patch.cols = Math.max(1, next.length);
+          if (SELECTABLE_TYPES.has(el.type) && sel >= next.length) patch.selectedIndex = Math.max(el.type === 'accordion' ? -1 : 0, next.length - 1);
+          updateElement(el.id, patch, `${el.id}:items`);
+        }}
+        onBlur={() => {
+          setDraft(null);
+          breakCoalesce();
+        }}
+      />
+    </Field>
   );
 }
 

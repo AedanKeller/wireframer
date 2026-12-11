@@ -1,5 +1,5 @@
-import { FONT_SIZE_TYPES, FRAME_PRESETS, hasPlaceholderText, STYLE_LABELS, TEXT_TYPES, TYPE_NAMES } from '../model/defaults';
-import type { Asset, Page, Project, WElement } from '../model/types';
+import { FRAME_PRESETS, FONT_SIZE_TYPES, hasPlaceholderText, ITEM_TYPES, SELECTABLE_TYPES, STYLE_LABELS, TEXT_TYPES, TYPE_NAMES, unitName } from '../model/defaults';
+import type { Asset, Fidelity, Page, Project, ProjectKind, WElement } from '../model/types';
 import { serializeBehavior, type Resolvers } from './behaviors';
 import { describePosition, fmtBox } from './position';
 import { analyze, type Analysis, type TreeNode } from './tree';
@@ -92,12 +92,57 @@ function themeSection(p: Project, imageRef: string): string[] {
   return out;
 }
 
+const PRESET_DETAIL: Record<string, string> = {
+  phone: ' (mobile)',
+  tablet: ' (tablet)',
+  desktop: ' (desktop web)',
+  letter: ' page, portrait (8.5×11 in at 96 dpi)',
+  a4: ' page, portrait (210×297 mm at 96 dpi)',
+};
+
 function frameLine(p: Project): string {
   const f = p.frame;
-  const kind = f.preset === 'custom' ? 'Custom' : FRAME_PRESETS[f.preset].label;
-  const device = f.preset === 'phone' ? ' (mobile)' : f.preset === 'tablet' ? ' (tablet)' : f.preset === 'desktop' ? ' (desktop web)' : '';
-  return `- ${kind}${device}, ${f.width}×${f.height} px`;
+  const kind = f.preset === 'custom' ? (p.kind === 'ui' ? 'Custom' : `Custom ${unitName(p.kind)}`) : FRAME_PRESETS[f.preset].label;
+  return `- ${kind}${PRESET_DETAIL[f.preset] ?? ''}, ${f.width}×${f.height} px`;
 }
+
+const KIND_NOUN: Record<ProjectKind, string> = { ui: 'UI', document: 'Document', presentation: 'Presentation' };
+
+/** Opening paragraph. The single-page UI wording is fixed (SPEC_INTRO). */
+function introText(kind: ProjectKind, count: number): string {
+  const tail =
+    "Image files are in assets/. Use 'use-as-is' images directly at the given paths; treat 'reference-only' images as inspiration.";
+  if (kind === 'ui')
+    return count === 1
+      ? SPEC_INTRO
+      : `This is a multi-page UI wireframe with ${count} pages. Use the images in wireframes/ for visual layout (one per page), this spec for structure, labels, behaviors, navigation, and style. ${tail}`;
+  const what = kind === 'document' ? 'document' : 'presentation (slide deck)';
+  const unit = unitName(kind);
+  const imgs = count === 1 ? 'wireframe.png' : `the images in wireframes/ (one per ${unit})`;
+  const n = count === 1 ? `one ${unit}` : `${count} ${unit}s`;
+  return `This is a ${what} wireframe with ${n}. Use ${imgs} for visual layout, this spec for structure, content, and style. ${tail}`;
+}
+
+export const FIDELITY_TEXT: Record<Fidelity, string[]> = {
+  exact: [
+    '## Mode: Exact',
+    '',
+    'Follow this wireframe as closely as the medium allows.',
+    '- Keep every element with its position, size, order, nesting and copy as given. Coordinates are targets, not suggestions.',
+    '- Do not add, remove, merge, restyle or reorder elements or sections beyond what is needed to make it work (responsiveness, accessibility, real copy in place of placeholders).',
+    '- Fill only what the wireframe leaves open (colors, fonts, placeholder imagery) from the Theme section, and keep it minimal.',
+    '- `AI request:` lines always apply.',
+  ],
+  liberty: [
+    '## Mode: Liberty',
+    '',
+    'This wireframe is the idea, not the blueprint. Treat it as a starting point and flesh it out.',
+    "- Keep the intent: the content and its hierarchy, the main sections, key actions, behaviors, 'use-as-is' assets and the theme.",
+    '- Everything else is yours to improve: refine layout, spacing and proportions, write strong real copy, and add the supporting elements and sections a finished, polished version would have.',
+    '- Coordinates and sizes are rough guides to placement and emphasis, not exact targets.',
+    '- `AI request:` lines always apply.',
+  ],
+};
 
 function propLines(el: WElement, a: Analysis, assets: Asset[], assetPaths: Map<string, string>): string[] {
   const out: string[] = [];
@@ -122,7 +167,33 @@ function propLines(el: WElement, a: Analysis, assets: Asset[], assetPaths: Map<s
   if (el.type === 'checkbox') out.push(`checked: ${el.checked ? 'yes' : 'no'}`);
   if (el.type === 'carousel') out.push(`slides: ${el.slideCount ?? 3}`);
   if (el.type === 'tabbar') out.push(`tabs: ${el.tabCount ?? 4}`);
-  if (el.type === 'icon' && el.iconHint?.trim()) out.push(`icon: ${oneLine(el.iconHint)}`);
+  if ((el.type === 'icon' || el.type === 'fab') && el.iconHint?.trim()) out.push(`icon: ${oneLine(el.iconHint)}`);
+  if (el.type === 'radio') out.push(`selected: ${el.checked ? 'yes' : 'no'}`);
+  if (el.variant) {
+    const key = el.type === 'chart' ? 'chart type' : el.type === 'alert' ? 'alert type' : 'style';
+    out.push(`${key}: ${el.variant}`);
+  }
+  if (ITEM_TYPES.has(el.type)) {
+    const items = el.items ?? [];
+    if (el.type === 'table') {
+      out.push(`table: ${el.rows ?? 4} rows × ${items.length || el.cols || 3} columns`);
+      if (items.length) out.push(`columns: ${items.map(quote).join(', ')}`);
+    } else if (items.length) {
+      let line = `${el.type === 'accordion' ? 'sections' : el.type === 'toc' ? 'entries' : 'items'}: ${items.map(quote).join(', ')}`;
+      if (SELECTABLE_TYPES.has(el.type)) {
+        const sel = el.selectedIndex ?? (el.type === 'accordion' ? -1 : 0);
+        const picked = items[sel];
+        line += el.type === 'accordion' ? ` (expanded: ${picked ? quote(picked) : 'none'})` : picked ? ` (selected: ${quote(picked)})` : '';
+      }
+      out.push(line);
+    }
+    if (!TEXT_TYPES.has(el.type) && hasPlaceholderText(el)) out.push('copy: placeholder, write real items that fit this screen');
+  }
+  if (el.type === 'slider') out.push(`value: ${el.value ?? 0}%`);
+  if (el.type === 'progress') out.push(`progress: ${el.value ?? 0}%`);
+  if (el.type === 'stepper') out.push(`value: ${el.value ?? 0}`);
+  if (el.type === 'rating') out.push(`rating: ${el.value ?? 0} of ${el.count ?? 5} stars`);
+  if (el.type === 'pagination') out.push(`page ${el.value ?? 1} of ${el.count ?? 5}`);
   if ((el.type === 'line' || el.type === 'arrow') && el.points) {
     const [x1, y1, x2, y2] = el.points;
     const r = Math.round;
@@ -155,7 +226,12 @@ export function buildSpec(project: Project): SpecResult {
   const assetPaths = exportAssetPaths(project.assets, usedAssetIds);
 
   const pageById = new Map(pages.map((ps) => [ps.page.id, ps]));
-  const pageTitle = (ps: PageSpec) => quote(ps.page.name || `Page ${ps.index}`);
+  const kind = project.kind;
+  const Unit = unitName(kind, true);
+  const unit = unitName(kind);
+  const isUi = kind === 'ui';
+  const pageTitle = (ps: PageSpec) => quote(ps.page.name || `${Unit} ${ps.index}`);
+  const startTag = (ps: PageSpec) => (isUi && ps.index === 1 ? ' (start page)' : '');
   const resolversFor = (ps: PageSpec): Resolvers => ({
     element: (id) => {
       const n = ps.analysis.byId.get(id);
@@ -168,27 +244,39 @@ export function buildSpec(project: Project): SpecResult {
   });
 
   const L: string[] = [];
-  L.push(`# UI wireframe spec: ${project.name || 'Untitled'}`, '');
-  if (!multi) {
-    L.push(SPEC_INTRO, '');
-    L.push('`wireframe-annotated.png` is the same image with red `#n` tags that match the element numbers below.', '');
-  } else {
-    L.push(
-      `This is a multi-page UI wireframe with ${pages.length} pages. Use the images in wireframes/ for visual layout (one per page), this spec for structure, labels, behaviors, navigation, and style. Image files are in assets/. Use 'use-as-is' images directly at the given paths; treat 'reference-only' images as inspiration.`,
-      '',
-    );
-    L.push('Each page also has an `-annotated.png` image with red `#n` tags that match that page\'s element numbers.', '');
-  }
+  L.push(`# ${KIND_NOUN[kind]} wireframe spec: ${project.name || 'Untitled'}`, '');
+  L.push(introText(kind, pages.length), '');
+  if (!multi) L.push('`wireframe-annotated.png` is the same image with red `#n` tags that match the element numbers below.', '');
+  else L.push(`Each ${unit} also has an \`-annotated.png\` image with red \`#n\` tags that match that ${unit}'s element numbers.`, '');
+
+  L.push(...FIDELITY_TEXT[project.fidelity], '');
 
   L.push('## How to read this spec', '');
-  L.push(`- Coordinates are pixels in the ${project.frame.width}×${project.frame.height} frame, origin top-left, written \`W×H @ x,y\`. Match these proportions and positions; make the build responsive where natural.`);
+  const coordAdvice =
+    project.fidelity === 'liberty'
+      ? 'Use them as a rough guide to placement and emphasis.'
+      : isUi
+        ? 'Match these proportions and positions; make the build responsive where natural.'
+        : 'Match these proportions and positions.';
+  L.push(`- Coordinates are pixels in the ${project.frame.width}×${project.frame.height} frame, origin top-left, written \`W×H @ x,y\`. ${coordAdvice}`);
+  if (kind === 'document')
+    L.push(
+      `- Produce a document in the format the user asks for (Word, Google Docs, PDF, or an HTML/CSS print layout if unspecified). Each wireframe page is one page of the document${multi ? '; keep the page breaks' : ''}.`,
+    );
+  if (kind === 'presentation')
+    L.push(
+      '- Produce a slide deck in the format the user asks for (PowerPoint, Google Slides, Keynote, or HTML slides if unspecified). Each wireframe slide is one slide, in order. Put speaker notes in the slide notes.',
+    );
   L.push("- Nesting means visual containment: a child sits inside its parent's box. Build it as a child of that container.");
   L.push('- Siblings are listed in reading order (top to bottom, then left to right). `row:` lists items that sit side by side.');
   L.push('- The quoted name is the element label (or its visible text when it has no label). `text:` gives the exact visible copy when it differs.');
   L.push('- `behavior:` lines are interactions and animations to implement. Durations and delays are suggestions; keep them.');
+  L.push(
+    '- `AI request:` lines are direct instructions from the designer about that element (for example "make this red"). They are not visible copy. Always apply them; where one conflicts with the wireframe or theme, the request wins.',
+  );
   if (multi) {
-    L.push('- Build each page as its own screen or route. Page 1 is the start page.');
-    L.push('- Element numbers (`#n`) restart on every page. `navigate to page "X"` means go to the page named X in this spec.');
+    if (isUi) L.push('- Build each page as its own screen or route. Page 1 is the start page.');
+    L.push(`- Element numbers (\`#n\`) restart on every ${unit}. \`navigate to page "X"\` means go to the ${unit} named X in this spec.`);
   }
   L.push('');
 
@@ -197,9 +285,9 @@ export function buildSpec(project: Project): SpecResult {
 
   // ---- page map ----
   if (multi) {
-    L.push('## Pages', '');
+    L.push(`## ${Unit}s`, '');
     for (const ps of pages) {
-      L.push(`- Page ${ps.index} ${pageTitle(ps)}${ps.index === 1 ? ' (start page)' : ''}: ${ps.image}`);
+      L.push(`- ${Unit} ${ps.index} ${pageTitle(ps)}${startTag(ps)}: ${ps.image}`);
       const res = resolversFor(ps);
       for (const n of ps.analysis.ordered)
         for (const b of n.el.behaviors)
@@ -207,7 +295,7 @@ export function buildSpec(project: Project): SpecResult {
     }
     const linked = new Set(pages.flatMap((ps) => ps.page.elements.flatMap((e) => e.behaviors.map((b) => b.params.targetPageId))));
     const orphans = pages.filter((ps) => ps.index > 1 && !linked.has(ps.page.id));
-    if (orphans.length)
+    if (orphans.length && isUi)
       L.push('', `Not linked from any page: ${orphans.map(pageTitle).join(', ')}. Make them reachable in a way that fits the design.`);
     L.push('');
   }
@@ -218,7 +306,13 @@ export function buildSpec(project: Project): SpecResult {
     const a = ps.analysis;
     const res = resolversFor(ps);
     const img = multi ? ps.image : 'wireframe.png';
-    if (multi) L.push(`## Page ${ps.index}: ${ps.page.name || 'Untitled'}${ps.index === 1 ? ' (start page)' : ''}`, '', `Image: ${ps.image} (annotated: ${ps.annotatedImage})`, '');
+    if (multi) L.push(`## ${Unit} ${ps.index}: ${ps.page.name || 'Untitled'}${startTag(ps)}`, '', `Image: ${ps.image} (annotated: ${ps.annotatedImage})`, '');
+    if (ps.page.notes?.trim()) L.push(`${kind === 'presentation' ? 'Speaker notes' : `${Unit} notes`}: ${quote(ps.page.notes)}`, '');
+
+    const requests: string[] = [];
+    if (ps.page.prompt?.trim()) requests.push(`- This whole ${unit}: ${quote(ps.page.prompt)}`);
+    for (const n of a.ordered) if (n.el.prompt?.trim()) requests.push(`- ${refTitle(n)}: ${quote(n.el.prompt)}`);
+    if (requests.length) L.push(`${h2} AI requests`, '', ...requests, '');
 
     const stickiesByTarget = new Map<string, string[]>();
     for (const s of a.stickies) {
@@ -237,6 +331,7 @@ export function buildSpec(project: Project): SpecResult {
       if (n.rowStart) L.push(`${sub}row: ${n.rowStart.map((x) => `#${x.ref}`).join(' → ')} (side by side, left to right)`);
       for (const line of propLines(n.el, a, project.assets, assetPaths)) L.push(`${sub}${line}`);
       if (n.el.note.trim()) L.push(`${sub}note: ${quote(n.el.note)}`);
+      if (n.el.prompt?.trim()) L.push(`${sub}AI request: ${quote(n.el.prompt)}`);
       for (const b of n.el.behaviors) L.push(`${sub}behavior: ${serializeBehavior(b, res)}`);
       for (const s of stickiesByTarget.get(n.el.id) ?? []) L.push(`${sub}sticky note: ${quote(s)}`);
       for (const c of n.children) writeNode(c, depth + 1);
@@ -252,7 +347,7 @@ export function buildSpec(project: Project): SpecResult {
     L.push(`${h2} Sticky notes`, '');
     if (!a.stickies.length) L.push('(none)');
     for (const s of a.stickies) {
-      const where = s.target ? `attached to ${refTitle(s.target)}` : `general note, applies to the whole ${multi ? 'page' : 'screen'}`;
+      const where = s.target ? `attached to ${refTitle(s.target)}` : `general note, applies to the whole ${multi || !isUi ? unit : 'screen'}`;
       L.push(`- ${quote(s.el.text ?? '')}: ${where}`);
     }
     L.push('');
@@ -289,7 +384,7 @@ export function buildSpec(project: Project): SpecResult {
 
   const warnings: string[] = [];
   for (const ps of pages) {
-    const where = multi ? ` on page "${ps.page.name}"` : '';
+    const where = multi ? ` on ${unit} "${ps.page.name}"` : '';
     const off = ps.analysis.offFrame.length;
     if (off) warnings.push(`${off} element${off === 1 ? ' is' : 's are'} outside the frame${where} and left out of the spec.`);
     const missing = ps.analysis.ordered.filter((n) => n.el.type === 'image' && (!n.el.assetId || !assetPaths.has(n.el.assetId)));

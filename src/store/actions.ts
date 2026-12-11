@@ -1,5 +1,5 @@
-import { makeBehavior, makeElement, newId, newPage, nextPageName } from '../model/defaults';
-import type { Asset, Behavior, ElementType, Frame, Page, Project, Theme, WElement } from '../model/types';
+import { frameFromPreset, FULL_WIDTH_TYPES, KIND_INFO, makeBehavior, makeElement, newId, newPage, nextPageName } from '../model/defaults';
+import type { Asset, Behavior, ElementType, Fidelity, Frame, Page, Project, ProjectKind, Theme, WElement } from '../model/types';
 import { commit, currentPage, getState, setState } from './store';
 
 // ---------------- page-scoped element helpers ----------------
@@ -56,13 +56,65 @@ export function addElements(els: WElement[], select = true) {
  * Place a new element. `dock` (used for palette clicks) pins navbars to the
  * top and tab bars to the bottom of the frame.
  */
+/** In documents and slides these fill the text column when placed. */
+const COLUMN_TYPES: ReadonlySet<ElementType> = new Set<ElementType>([
+  'heading',
+  'paragraph',
+  'bullet-list',
+  'numbered-list',
+  'quote',
+  'caption',
+  'code-block',
+  'toc',
+  'table',
+  'chart',
+  'image-placeholder',
+  'alert',
+  'divider',
+  'video',
+  'map',
+  'card',
+  'accordion',
+]);
+
+const BOTTOM_DOCK: ReadonlySet<ElementType> = new Set<ElementType>(['tabbar', 'footer', 'bottom-sheet']);
+
 export function placeElement(type: ElementType, at: { x: number; y: number }, opts: { dock?: boolean } = {}): WElement {
   const p = getState().project;
+  const { width: fw, height: fh } = p.frame;
   const el = makeElement(type, at, maxZ() + 1);
-  if (type === 'navbar' || type === 'tabbar') {
+  const m = KIND_INFO[p.kind].margin;
+  if (m) {
+    // Documents and slides: body content spans the text column between the margins.
+    if (COLUMN_TYPES.has(type)) {
+      el.w = fw - 2 * m;
+      el.x = m;
+    }
+    if (opts.dock && (type === 'page-header' || type === 'page-footer')) {
+      el.x = m;
+      el.w = fw - 2 * m;
+      el.y = type === 'page-header' ? Math.round(m / 2 - el.h / 2) : Math.round(fh - m / 2 - el.h / 2);
+    }
+    if (opts.dock && type === 'page-number') {
+      el.x = fw - m - el.w;
+      el.y = Math.round(fh - m / 2 - el.h / 2);
+    }
+  }
+  if (FULL_WIDTH_TYPES.has(type)) {
     el.x = 0;
-    el.w = p.frame.width;
-    if (opts.dock) el.y = type === 'navbar' ? 0 : p.frame.height - el.h;
+    el.w = fw;
+    if (opts.dock && type === 'navbar') el.y = 0;
+    if (opts.dock && BOTTOM_DOCK.has(type)) el.y = fh - el.h;
+  }
+  if (opts.dock && type === 'sidebar') {
+    el.x = 0;
+    el.y = 0;
+    el.h = fh;
+  }
+  if (opts.dock && type === 'fab') {
+    const bar = pageElements().find((e) => e.type === 'tabbar');
+    el.x = fw - el.w - 16;
+    el.y = fh - el.h - 16 - (bar ? bar.h : 0);
   }
   addElements([el]);
   setState({ tool: 'select' });
@@ -74,18 +126,21 @@ export function placeElement(type: ElementType, at: { x: number; y: number }, op
  * frame, below the most recently added element so screens stack top-down.
  * Falls back to `fallback` (the visible center) when there is no room left.
  */
+/** Docked or floating elements that the top-down flow should ignore. */
+const FLOATING: ReadonlySet<ElementType> = new Set<ElementType>([...BOTTOM_DOCK, 'fab', 'sidebar', 'toast', 'tooltip', 'menu', 'page-header', 'page-footer', 'page-number']);
+
 export function flowPosition(w: number, h: number, fallback: { x: number; y: number }): { x: number; y: number } {
   const p = getState().project;
   const snap = (v: number) => (getState().gridSnap ? Math.round(v / 8) * 8 : Math.round(v));
   const inFrame = pageElements().filter(
-    (e) => e.type !== 'sticky-note' && e.type !== 'freehand' && e.type !== 'tabbar' && e.x < p.frame.width && e.y < p.frame.height && e.x + e.w > 0,
+    (e) => e.type !== 'sticky-note' && e.type !== 'freehand' && !FLOATING.has(e.type) && e.x < p.frame.width && e.y < p.frame.height && e.x + e.w > 0,
   );
   const last = inFrame.sort((a, b) => b.zIndex - a.zIndex)[0];
   const x = snap((p.frame.width - w) / 2);
   // Full-width blocks (navbar → hero image) stack flush; everything else gets a 16px gap.
   const full = (ww: number) => ww >= p.frame.width * 0.9;
   const gap = last && full(last.w) && full(w) ? 0 : 16;
-  const y = last ? snap(last.y + last.h + gap) : 0;
+  const y = last ? snap(last.y + last.h + gap) : KIND_INFO[p.kind].margin;
   if (y + h <= p.frame.height) return { x, y };
   return { x: snap(fallback.x - w / 2), y: snap(fallback.y - h / 2) };
 }
@@ -191,7 +246,7 @@ export function switchPage(pageId: string) {
 /** Add a page after the current one. Switches to it unless `stay`. */
 export function addPage(name?: string, opts: { stay?: boolean } = {}): Page {
   const { project, pageId } = getState();
-  const page = newPage(name?.trim() || nextPageName(project.pages));
+  const page = newPage(name?.trim() || nextPageName(project.pages, KIND_INFO[project.kind].unit));
   commit(
     (p) => {
       const i = p.pages.findIndex((x) => x.id === pageId);
@@ -312,6 +367,23 @@ export function updateTheme(patch: Partial<Theme>, coalesceKey?: string) {
 
 export function setFrame(frame: Frame) {
   commit((p) => ({ ...p, frame }), undefined, { fitRequest: getState().fitRequest + 1 });
+}
+
+export function setFidelity(fidelity: Fidelity) {
+  commit((p) => ({ ...p, fidelity }));
+}
+
+/** Switch what is being designed; moves the frame to that kind's default size unless it is custom. */
+export function setKind(kind: ProjectKind) {
+  commit(
+    (p) => ({ ...p, kind, frame: p.frame.preset === 'custom' ? p.frame : frameFromPreset(KIND_INFO[kind].defaultPreset) }),
+    undefined,
+    { fitRequest: getState().fitRequest + 1 },
+  );
+}
+
+export function updatePage(id: string, patch: Partial<Pick<Page, 'notes' | 'prompt'>>, coalesceKey?: string) {
+  commit((p) => ({ ...p, pages: p.pages.map((pg) => (pg.id === id ? { ...pg, ...patch } : pg)) }), coalesceKey);
 }
 
 export function renameProject(name: string) {
