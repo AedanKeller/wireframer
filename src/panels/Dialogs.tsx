@@ -1,0 +1,179 @@
+import { useEffect, useMemo, useState } from 'react';
+import { buildExportZip, downloadBlob, slug } from '../export/bundle';
+import { renderFramePng } from '../export/rasterize';
+import { buildSpec } from '../export/spec';
+import type { Project } from '../model/types';
+import { createNewProject, deleteProject, listProjects, openProjectById } from '../storage/persistence';
+import { useStore } from '../store/store';
+
+function Modal({ title, onClose, children, wide }: { title: string; onClose: () => void; children: React.ReactNode; wide?: boolean }) {
+  useEffect(() => {
+    const k = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
+    window.addEventListener('keydown', k);
+    return () => window.removeEventListener('keydown', k);
+  }, [onClose]);
+  return (
+    <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+      <div className={'modal' + (wide ? ' wide' : '')}>
+        <div className="modal-head">
+          <h2>{title}</h2>
+          <button className="icon-btn" onClick={onClose}>
+            ×
+          </button>
+        </div>
+        {children}
+      </div>
+    </div>
+  );
+}
+
+export async function copySpec(project: Project): Promise<boolean> {
+  const { markdown } = buildSpec(project);
+  try {
+    await navigator.clipboard.writeText(markdown);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function ExportDialog({ onClose, toast }: { onClose: () => void; toast: (s: string) => void }) {
+  const project = useStore((s) => s.project);
+  const spec = useMemo(() => buildSpec(project), [project]);
+  const [preview, setPreview] = useState<string | null>(null);
+  const [annotated, setAnnotated] = useState(true);
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    let url: string | null = null;
+    let cancelled = false;
+    renderFramePng(project, annotated ? spec.refs : undefined)
+      .then((b) => {
+        if (cancelled) return;
+        url = URL.createObjectURL(b);
+        setPreview(url);
+      })
+      .catch((e) => console.error(e));
+    return () => {
+      cancelled = true;
+      if (url) URL.revokeObjectURL(url);
+    };
+  }, [project, spec, annotated]);
+
+  const download = async () => {
+    setBusy(true);
+    try {
+      const { blob, warnings } = await buildExportZip(project);
+      downloadBlob(blob, `${slug(project.name)}-ai-bundle.zip`);
+      toast(warnings.length ? `Exported with ${warnings.length} warning(s)` : 'Exported AI bundle');
+    } catch (e) {
+      alert('Export failed: ' + (e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Modal title="Export for AI" onClose={onClose} wide>
+      <div className="export-body">
+        <div className="export-preview">
+          <div className="row between">
+            <span className="field-label">{annotated ? 'wireframe-annotated.png' : 'wireframe.png'}</span>
+            <label className="check small">
+              <input type="checkbox" checked={annotated} onChange={(e) => setAnnotated(e.target.checked)} /> show #refs
+            </label>
+          </div>
+          {preview ? <img src={preview} alt="Wireframe preview" /> : <div className="empty">Rendering…</div>}
+        </div>
+        <div className="export-spec">
+          <span className="field-label">spec.md</span>
+          <pre>{spec.markdown}</pre>
+        </div>
+      </div>
+      {spec.warnings.length > 0 && (
+        <ul className="warnings">
+          {spec.warnings.map((w) => (
+            <li key={w}>⚠ {w}</li>
+          ))}
+        </ul>
+      )}
+      <div className="modal-foot">
+        <span className="muted small">
+          Bundle: wireframe.png · wireframe-annotated.png · spec.md · design.json · assets/ ({spec.assetPaths.size} file
+          {spec.assetPaths.size === 1 ? '' : 's'})
+        </span>
+        <div className="spacer" />
+        <button
+          onClick={async () => {
+            toast((await copySpec(project)) ? 'Spec copied to clipboard' : 'Clipboard unavailable');
+          }}
+        >
+          Copy spec
+        </button>
+        <button className="primary" disabled={busy} onClick={download}>
+          {busy ? 'Building…' : 'Download .zip'}
+        </button>
+      </div>
+    </Modal>
+  );
+}
+
+export function ProjectsDialog({ onClose }: { onClose: () => void }) {
+  const current = useStore((s) => s.project.id);
+  const [list, setList] = useState<Project[] | null>(null);
+  const refresh = () => listProjects().then(setList);
+  useEffect(() => {
+    refresh();
+  }, []);
+  return (
+    <Modal title="Projects" onClose={onClose}>
+      <div className="project-list">
+        {!list && <div className="empty">Loading…</div>}
+        {list?.map((p) => (
+          <div key={p.id} className={'project-row' + (p.id === current ? ' current' : '')}>
+            <div>
+              <div>{p.name || 'Untitled'}</div>
+              <div className="muted small">
+                {p.elements.length} elements · {p.frame.width}×{p.frame.height} · {new Date(p.updatedAt).toLocaleString()}
+              </div>
+            </div>
+            <div className="row gap">
+              {p.id !== current && (
+                <button
+                  onClick={async () => {
+                    await openProjectById(p.id);
+                    onClose();
+                  }}
+                >
+                  Open
+                </button>
+              )}
+              <button
+                className="danger"
+                onClick={async () => {
+                  if (!confirm(`Delete “${p.name}” permanently? This cannot be undone.`)) return;
+                  await deleteProject(p.id);
+                  refresh();
+                }}
+              >
+                Delete
+              </button>
+            </div>
+          </div>
+        ))}
+      </div>
+      <div className="modal-foot">
+        <div className="spacer" />
+        <button
+          className="primary"
+          onClick={async () => {
+            await createNewProject();
+            onClose();
+          }}
+        >
+          New project
+        </button>
+      </div>
+    </Modal>
+  );
+}

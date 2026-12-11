@@ -1,0 +1,75 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`spec.md > renders the landing fixture 1`] = `
+"# UI wireframe spec: Trail landing
+
+This is a UI wireframe. Use wireframe.png for visual layout, this spec for structure, labels, behaviors, and style. Image files are in assets/. Use 'use-as-is' images directly at the given paths; treat 'reference-only' images as inspiration.
+
+\`wireframe-annotated.png\` is the same image with red \`#n\` tags that match the element numbers below.
+
+## How to read this spec
+
+- Coordinates are pixels in the 390×844 frame, origin top-left, written \`W×H @ x,y\`. Match these proportions and positions; make the build responsive where natural.
+- Nesting means visual containment: a child sits inside its parent's box. Build it as a child of that container.
+- Siblings are listed in reading order (top to bottom, then left to right). \`row:\` lists items that sit side by side.
+- The quoted name is the element label (or its visible text when it has no label). \`text:\` gives the exact visible copy when it differs.
+- \`behavior:\` lines are interactions and animations to implement. Durations and delays are suggestions; keep them.
+
+## Theme
+
+- Style: Modern + Minimalist
+- Primary color: #1f6f50
+- Accent color: not set (pick one that fits the style)
+- Color mode: light
+- Font vibe: sans-serif
+- Vibe: "Calm, airy, outdoorsy"
+
+The wireframe is intentionally grayscale. Take colors, typography and mood from this section, not from wireframe.png.
+
+## Frame
+
+- Phone (mobile), 390×844 px
+
+## Element tree
+
+- #1 Navbar "Top bar" (top, full width, 390×64 @ 0,0)
+  - #2 Icon "Logo" (top-left, 32×32 @ 16,16)
+    row: #2 → #3 (side by side, left to right)
+    icon: mountain
+  - #3 Icon "Menu" (top-right, 32×32 @ 342,16)
+    icon: menu
+- #4 Image "Hero photo" (top, full width, 390×260 @ 0,64)
+  asset: assets/hero-mountains.jpg (use-as-is, original 2400×1600)
+  behavior: while scrolling → parallax (slow)
+- #5 Heading "Find your trail" (center, 350×40 @ 20,348)
+  font size: 32px
+- #6 Paragraph "Curated hikes for every level." (center, 350×60 @ 20,400)
+  font size: 16px
+- #7 Button "Get Started" (bottom-center, 350×52 @ 20,740)
+  behavior: on load → fade in (300ms, delay 200ms)
+  behavior: on hover → hover lift (200ms)
+  behavior: custom → "Pulses gently every few seconds until tapped"
+  sticky note: "Primary CTA, make it pop"
+
+## Behaviors summary
+
+- #4 Image "Hero photo": while scrolling → parallax (slow)
+- #7 Button "Get Started": on load → fade in (300ms, delay 200ms)
+- #7 Button "Get Started": on hover → hover lift (200ms)
+- #7 Button "Get Started": custom → "Pulses gently every few seconds until tapped"
+
+## Sticky notes
+
+- "Primary CTA, make it pop": attached to #7 Button "Get Started"
+
+## Freehand
+
+(none)
+
+## Assets
+
+| path | role | original size | used by |
+|---|---|---|---|
+| assets/hero-mountains.jpg | use-as-is | 2400×1600 | #4 |
+"
+`;
