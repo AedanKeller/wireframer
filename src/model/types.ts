@@ -120,7 +120,9 @@ export interface BehaviorParams {
   intervalMs?: number;
   /** open-modal: id of the modal element */
   targetId?: string;
-  /** navigate: destination name; open-modal fallback when no element picked */
+  /** navigate: id of a page in this project */
+  targetPageId?: string;
+  /** navigate: free-text destination (e.g. an external page); open-modal fallback when no element picked */
   targetLabel?: string;
 }
 
@@ -156,13 +158,21 @@ export interface Theme {
   vibe: string;
 }
 
+/** One screen of the project. All pages share the project's frame, theme and assets. */
+export interface Page {
+  id: string;
+  name: string;
+  elements: WElement[];
+}
+
 export interface Project {
-  version: 1;
+  version: 2;
   id: string;
   name: string;
   theme: Theme;
   frame: Frame;
-  elements: WElement[];
+  /** In order; the first page is the start page. Always at least one. */
+  pages: Page[];
   assets: Asset[];
   createdAt: number;
   updatedAt: number;

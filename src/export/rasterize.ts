@@ -1,7 +1,7 @@
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { FrameContent } from '../canvas/FrameContent';
-import type { Project } from '../model/types';
+import type { Page, Project } from '../model/types';
 import { assetBlob } from '../storage/blobs';
 
 function blobToDataUrl(b: Blob): Promise<string> {
@@ -13,17 +13,20 @@ function blobToDataUrl(b: Blob): Promise<string> {
   });
 }
 
-/** Standalone SVG markup of the frame (images inlined as data URLs). */
-export async function frameSvgMarkup(project: Project, refs?: Map<string, number>): Promise<string> {
+/** Standalone SVG markup of one page's frame (images inlined as data URLs). */
+export async function frameSvgMarkup(project: Project, page: Page, refs?: Map<string, number>): Promise<string> {
   const dataUrls = new Map<string, string>();
+  const used = new Set(page.elements.map((e) => e.assetId));
   for (const a of project.assets) {
+    if (!used.has(a.id)) continue;
     const b = assetBlob(a.id);
     if (b) dataUrls.set(a.id, await blobToDataUrl(b));
   }
   const { width, height } = project.frame;
   const inner = renderToStaticMarkup(
     createElement(FrameContent, {
-      project,
+      frame: project.frame,
+      elements: page.elements,
       mode: 'export',
       refs,
       ctx: { assetUrl: (id: string) => dataUrls.get(id), assets: project.assets },
@@ -32,9 +35,9 @@ export async function frameSvgMarkup(project: Project, refs?: Map<string, number
   return `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}">${inner}</svg>`;
 }
 
-/** Render the frame to a PNG at 1x so pixels match spec coordinates. */
-export async function renderFramePng(project: Project, refs?: Map<string, number>, scale = 1): Promise<Blob> {
-  const svg = await frameSvgMarkup(project, refs);
+/** Render one page's frame to a PNG at 1x so pixels match spec coordinates. */
+export async function renderFramePng(project: Project, page: Page, refs?: Map<string, number>, scale = 1): Promise<Blob> {
+  const svg = await frameSvgMarkup(project, page, refs);
   const url = URL.createObjectURL(new Blob([svg], { type: 'image/svg+xml' }));
   try {
     const img = new Image();

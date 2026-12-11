@@ -1,8 +1,9 @@
 import { C, ElementShape, FONT, elementTransform, type RenderCtx } from './renderers/ElementShape';
-import type { Project } from '../model/types';
+import type { Frame, WElement } from '../model/types';
 
 interface Props {
-  project: Project;
+  frame: Pick<Frame, 'width' | 'height'>;
+  elements: WElement[];
   ctx: RenderCtx;
   /** edit: interactive canvas (badges, data-id); export: static PNG render */
   mode: 'edit' | 'export';
@@ -13,9 +14,8 @@ interface Props {
 }
 
 /** The frame and every element, in frame coordinates. Shared by canvas and PNG export. */
-export function FrameContent({ project, ctx, mode, refs, background = true }: Props) {
-  const { frame } = project;
-  const els = [...project.elements].sort((a, b) => a.zIndex - b.zIndex);
+export function FrameContent({ frame, elements, ctx, mode, refs, background = true }: Props) {
+  const els = [...elements].sort((a, b) => a.zIndex - b.zIndex);
   return (
     <>
       {background && <rect x={0} y={0} width={frame.width} height={frame.height} fill="#fff" />}

@@ -4,6 +4,7 @@ import type {
   ElementType,
   Frame,
   FramePreset,
+  Page,
   Project,
   StylePreset,
   Trigger,
@@ -147,7 +148,7 @@ export const TRIGGER_LABELS: Record<Trigger, string> = {
   custom: 'Custom trigger',
 };
 
-export type ParamKey = 'durationMs' | 'delayMs' | 'from' | 'speed' | 'intervalMs' | 'targetId' | 'targetLabel';
+export type ParamKey = 'durationMs' | 'delayMs' | 'from' | 'speed' | 'intervalMs' | 'targetId' | 'targetPageId' | 'targetLabel';
 
 export interface EffectInfo {
   label: string;
@@ -171,7 +172,7 @@ export const EFFECT_INFO: Record<Effect, EffectInfo> = {
   parallax: { label: 'Parallax', params: ['speed'], defaults: { speed: 'slow' }, trigger: 'while-scrolling' },
   'autoplay-carousel': { label: 'Auto-play carousel', params: ['intervalMs'], defaults: { intervalMs: 4000 }, trigger: 'load' },
   'open-modal': { label: 'Open modal', params: ['targetId'], defaults: {}, trigger: 'click' },
-  navigate: { label: 'Navigate to', params: ['targetLabel'], defaults: { targetLabel: '' }, trigger: 'click' },
+  navigate: { label: 'Navigate to', params: ['targetPageId', 'targetLabel'], defaults: { targetLabel: '' }, trigger: 'click' },
   'expand-collapse': { label: 'Expand / collapse', params: ['durationMs'], defaults: { durationMs: 250 }, trigger: 'click' },
   'loading-skeleton': { label: 'Loading skeleton', params: [], defaults: {}, trigger: 'load' },
   custom: { label: 'Custom (describe)', params: [], defaults: {} },
@@ -201,15 +202,25 @@ export const STYLE_LABELS: Record<StylePreset, string> = {
   retro: 'Retro',
 };
 
+export function newPage(name: string): Page {
+  return { id: newId('pg'), name, elements: [] };
+}
+
+/** "Page 2", "Page 3", … not already used. */
+export function nextPageName(pages: Page[]): string {
+  const names = new Set(pages.map((p) => p.name.toLowerCase()));
+  for (let i = pages.length + 1; ; i++) if (!names.has(`page ${i}`)) return `Page ${i}`;
+}
+
 export function newProject(name = 'Untitled wireframe'): Project {
   const now = Date.now();
   return {
-    version: 1,
+    version: 2,
     id: newId('p'),
     name,
     theme: { styles: [], vibe: '' },
     frame: frameFromPreset('phone'),
-    elements: [],
+    pages: [newPage('Home')],
     assets: [],
     createdAt: now,
     updatedAt: now,

@@ -3,6 +3,7 @@ import { Canvas, zoomApi } from './canvas/Canvas';
 import { importImageFile, isAcceptedImage } from './canvas/images';
 import { downloadBlob, slug } from './export/bundle';
 import { LeftPanel } from './panels/LeftPanel';
+import { PageBar } from './panels/PageBar';
 import { copySpec, ExportDialog, ProjectsDialog } from './panels/Dialogs';
 import { RightPanel } from './panels/RightPanel';
 import { TopBar } from './panels/TopBar';
@@ -147,7 +148,10 @@ export function App() {
       />
       <div className="main">
         <LeftPanel onUploadImage={() => imageInput.current?.click()} />
-        <Canvas />
+        <div className="center">
+          <PageBar />
+          <Canvas />
+        </div>
         <RightPanel />
       </div>
 

@@ -39,7 +39,10 @@ export async function copySpec(project: Project): Promise<boolean> {
 
 export function ExportDialog({ onClose, toast }: { onClose: () => void; toast: (s: string) => void }) {
   const project = useStore((s) => s.project);
+  const currentPageId = useStore((s) => s.pageId);
   const spec = useMemo(() => buildSpec(project), [project]);
+  const [previewPageId, setPreviewPageId] = useState(currentPageId);
+  const ps = spec.pages.find((p) => p.page.id === previewPageId) ?? spec.pages[0];
   const [preview, setPreview] = useState<string | null>(null);
   const [annotated, setAnnotated] = useState(true);
   const [busy, setBusy] = useState(false);
@@ -47,7 +50,7 @@ export function ExportDialog({ onClose, toast }: { onClose: () => void; toast: (
   useEffect(() => {
     let url: string | null = null;
     let cancelled = false;
-    renderFramePng(project, annotated ? spec.refs : undefined)
+    renderFramePng(project, ps.page, annotated ? ps.refs : undefined)
       .then((b) => {
         if (cancelled) return;
         url = URL.createObjectURL(b);
@@ -58,7 +61,7 @@ export function ExportDialog({ onClose, toast }: { onClose: () => void; toast: (
       cancelled = true;
       if (url) URL.revokeObjectURL(url);
     };
-  }, [project, spec, annotated]);
+  }, [project, ps, annotated]);
 
   const download = async () => {
     setBusy(true);
@@ -78,7 +81,17 @@ export function ExportDialog({ onClose, toast }: { onClose: () => void; toast: (
       <div className="export-body">
         <div className="export-preview">
           <div className="row between">
-            <span className="field-label">{annotated ? 'wireframe-annotated.png' : 'wireframe.png'}</span>
+            {spec.pages.length > 1 ? (
+              <select className="preview-page" value={ps.page.id} onChange={(e) => setPreviewPageId(e.target.value)}>
+                {spec.pages.map((p) => (
+                  <option key={p.page.id} value={p.page.id}>
+                    {p.index}. {p.page.name}
+                  </option>
+                ))}
+              </select>
+            ) : (
+              <span className="field-label">{annotated ? ps.annotatedImage : ps.image}</span>
+            )}
             <label className="check small">
               <input type="checkbox" checked={annotated} onChange={(e) => setAnnotated(e.target.checked)} /> show #refs
             </label>
@@ -99,8 +112,8 @@ export function ExportDialog({ onClose, toast }: { onClose: () => void; toast: (
       )}
       <div className="modal-foot">
         <span className="muted small">
-          Bundle: wireframe.png · wireframe-annotated.png · spec.md · design.json · assets/ ({spec.assetPaths.size} file
-          {spec.assetPaths.size === 1 ? '' : 's'})
+          Bundle: {spec.pages.length > 1 ? `wireframes/ (${spec.pages.length} pages × 2 images)` : 'wireframe.png · wireframe-annotated.png'} ·
+          spec.md · design.json · assets/ ({spec.assetPaths.size} file{spec.assetPaths.size === 1 ? '' : 's'})
         </span>
         <div className="spacer" />
         <button
@@ -134,7 +147,7 @@ export function ProjectsDialog({ onClose }: { onClose: () => void }) {
             <div>
               <div>{p.name || 'Untitled'}</div>
               <div className="muted small">
-                {p.elements.length} elements · {p.frame.width}×{p.frame.height} · {new Date(p.updatedAt).toLocaleString()}
+                {p.pages?.length ?? 1} page{(p.pages?.length ?? 1) === 1 ? '' : 's'} · {(p.pages ?? []).reduce((n, pg) => n + pg.elements.length, 0)} elements · {p.frame.width}×{p.frame.height} · {new Date(p.updatedAt).toLocaleString()}
               </div>
             </div>
             <div className="row gap">

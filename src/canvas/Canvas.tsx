@@ -3,8 +3,8 @@ import { ELEMENT_DEFAULTS, makeElement, TEXT_TYPES } from '../model/defaults';
 import type { ElementType, WElement } from '../model/types';
 import { aabb, intersects, unionBox, type Box } from '../export/geometry';
 import { assetUrl } from '../storage/blobs';
-import { mapElements, maxZ, placeElement, updateElement } from '../store/actions';
-import { beginGesture, endGesture, getState, live, setState, useStore, type Tool } from '../store/store';
+import { editPage, mapElements, maxZ, pageElements, placeElement, updateElement } from '../store/actions';
+import { beginGesture, currentPage, endGesture, getState, live, setState, useStore, type Tool } from '../store/store';
 import { FrameContent } from './FrameContent';
 import { importImageFile, isAcceptedImage } from './images';
 import { FONT } from './renderers/ElementShape';
@@ -49,6 +49,7 @@ function isTyping() {
 
 export function Canvas() {
   const project = useStore((s) => s.project);
+  const page = useStore((s) => currentPage(s));
   const selection = useStore((s) => s.selection);
   const tool = useStore((s) => s.tool);
   const gridSnap = useStore((s) => s.gridSnap);
@@ -84,7 +85,8 @@ export function Canvas() {
     const w = el.clientWidth;
     const h = el.clientHeight;
     if (!w || !h) return;
-    const zoom = Math.min((w - 96) / frame.width, (h - 96) / frame.height, 1.5);
+    const pad = Math.min(96, w / 4, h / 4);
+    const zoom = Math.max(0.1, Math.min((w - pad) / frame.width, (h - pad) / frame.height, 1.5));
     setView({ zoom, x: frame.width / 2 - w / 2 / zoom, y: frame.height / 2 - h / 2 / zoom });
   }, []);
 
@@ -194,16 +196,16 @@ export function Canvas() {
     if (st.tool !== 'select') {
       beginGesture();
       if (st.tool === 'freehand') {
-        const el = makeElement('freehand', { x: pt.x, y: pt.y }, maxZ(st.project) + 1);
+        const el = makeElement('freehand', { x: pt.x, y: pt.y }, maxZ() + 1);
         el.points = [0, 0];
-        live((p) => ({ ...p, elements: [...p.elements, el] }), { selection: [] });
+        live((p) => editPage(p, (els) => [...els, el]), { selection: [] });
         drag.current = { kind: 'freehand', id: el.id, pts: [pt] };
       } else {
         const start = { x: snapV(pt.x), y: snapV(pt.y) };
-        const el = makeElement(st.tool as ElementType, start, maxZ(st.project) + 1);
+        const el = makeElement(st.tool as ElementType, start, maxZ() + 1);
         el.w = 0;
         el.h = 0;
-        live((p) => ({ ...p, elements: [...p.elements, el] }), { selection: [el.id] });
+        live((p) => editPage(p, (els) => [...els, el]), { selection: [el.id] });
         drag.current = { kind: 'draw', id: el.id, start, type: st.tool };
       }
       return;
@@ -211,7 +213,7 @@ export function Canvas() {
 
     const handle = target.closest('[data-handle]')?.getAttribute('data-handle') as Handle | null;
     if (handle && st.selection.length === 1) {
-      const orig = st.project.elements.find((x) => x.id === st.selection[0]);
+      const orig = pageElements().find((x) => x.id === st.selection[0]);
       if (orig) {
         beginGesture();
         drag.current = { kind: 'resize', start: pt, handle, orig };
@@ -232,7 +234,7 @@ export function Canvas() {
       } else if (!sel.includes(id)) sel = [id];
       setState({ selection: sel, editingId: null });
       const origins = new Map<string, Pt>();
-      for (const el of st.project.elements) if (sel.includes(el.id)) origins.set(el.id, { x: el.x, y: el.y });
+      for (const el of pageElements()) if (sel.includes(el.id)) origins.set(el.id, { x: el.x, y: el.y });
       beginGesture();
       drag.current = { kind: 'move', start: pt, primary: id, origins, moved: false, clickedId: id, shift: e.shiftKey };
     } else {
@@ -292,8 +294,8 @@ export function Canvas() {
     } else if (d.kind === 'marquee') {
       const box = { x: Math.min(d.start.x, pt.x), y: Math.min(d.start.y, pt.y), w: Math.abs(pt.x - d.start.x), h: Math.abs(pt.y - d.start.y) };
       setMarquee(box);
-      const hits = getState()
-        .project.elements.filter((el) => intersects(box, aabb(el)))
+      const hits = pageElements()
+        .filter((el) => intersects(box, aabb(el)))
         .map((el) => el.id);
       setState({ selection: Array.from(new Set([...d.base, ...hits])) });
     }
@@ -314,7 +316,7 @@ export function Canvas() {
     } else if (d.kind === 'resize') {
       endGesture();
     } else if (d.kind === 'draw') {
-      const el = getState().project.elements.find((x) => x.id === d.id);
+      const el = pageElements().find((x) => x.id === d.id);
       if (el) {
         const tiny = el.w < 4 && el.h < 4;
         if (tiny) {
@@ -326,7 +328,7 @@ export function Canvas() {
       const editable = el && (el.type === 'text' || el.type === 'sticky-note');
       setState({ tool: 'select', selection: [d.id], editingId: editable ? d.id : null });
     } else if (d.kind === 'freehand') {
-      if (d.pts.length < 2) live((p) => ({ ...p, elements: p.elements.filter((x) => x.id !== d.id) }));
+      if (d.pts.length < 2) live((p) => editPage(p, (els) => els.filter((x) => x.id !== d.id)));
       endGesture();
     } else if (d.kind === 'marquee') {
       setMarquee(null);
@@ -366,12 +368,12 @@ export function Canvas() {
   };
 
   // ---- derived overlay data ----
-  const selected = useMemo(() => project.elements.filter((e) => selection.includes(e.id)), [project.elements, selection]);
+  const selected = useMemo(() => page.elements.filter((e) => selection.includes(e.id)), [page.elements, selection]);
   const single = selected.length === 1 ? selected[0] : null;
   const groupBox = selected.length > 1 ? unionBox(selected.map(aabb)) : null;
   const z = view.zoom;
   const hs = 8 / z;
-  const editingEl = editingId ? project.elements.find((e) => e.id === editingId) : undefined;
+  const editingEl = editingId ? page.elements.find((e) => e.id === editingId) : undefined;
 
   const cursor = spaceDown || drag.current?.kind === 'pan' ? 'grab' : tool === 'select' ? 'default' : 'crosshair';
   const ctx = useMemo(() => ({ assetUrl, assets: project.assets }), [project.assets]);
@@ -406,7 +408,7 @@ export function Canvas() {
         {gridSnap && z >= 0.5 && (
           <rect x={0} y={0} width={project.frame.width} height={project.frame.height} fill="url(#grid)" pointerEvents="none" />
         )}
-        <FrameContent project={project} ctx={ctx} mode="edit" background={false} />
+        <FrameContent frame={project.frame} elements={page.elements} ctx={ctx} mode="edit" background={false} />
         <rect
           x={0}
           y={0}
@@ -418,6 +420,7 @@ export function Canvas() {
           pointerEvents="none"
         />
         <text x={0} y={-8 / z} fontSize={12 / z} fill="#80868b" fontFamily={FONT} pointerEvents="none">
+          {project.pages.length > 1 ? `${page.name} · ` : ''}
           {project.name} · {project.frame.width}×{project.frame.height}
         </text>
 

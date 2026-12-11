@@ -1,5 +1,5 @@
 import { frameFromPreset } from '../../model/defaults';
-import type { Asset, Behavior, ElementType, Project, WElement } from '../../model/types';
+import type { Asset, Behavior, ElementType, Page, Project, WElement } from '../../model/types';
 
 let z = 0;
 let bid = 0;
@@ -12,14 +12,19 @@ export function beh(partial: Partial<Behavior> & Pick<Behavior, 'trigger' | 'eff
   return { id: `b${++bid}`, params: {}, description: '', ...partial };
 }
 
+export function page(id: string, name: string, elements: WElement[]): Page {
+  return { id, name, elements };
+}
+
+/** Single-page project (pass `pages` in `extra` for several). */
 export function project(elements: WElement[], extra: Partial<Project> = {}): Project {
   return {
-    version: 1,
+    version: 2,
     id: 'p1',
     name: 'Fixture',
     theme: { styles: [], vibe: '' },
     frame: frameFromPreset('phone'),
-    elements,
+    pages: [page('pg1', 'Home', elements)],
     assets: [],
     createdAt: 0,
     updatedAt: 0,
@@ -76,4 +81,9 @@ export function landing(): Project {
       theme: { styles: ['modern', 'minimalist'], primaryColor: '#1f6f50', mode: 'light', fontVibe: 'sans', vibe: 'Calm, airy, outdoorsy' },
     },
   );
+}
+
+/** First page as an analyzable screen. */
+export function screen(p: Project) {
+  return { frame: p.frame, elements: p.pages[0].elements };
 }

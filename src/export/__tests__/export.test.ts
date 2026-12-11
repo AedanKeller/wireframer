@@ -7,13 +7,13 @@ import { groupRows } from '../order';
 import { describePosition } from '../position';
 import { buildDesignJson, buildSpec } from '../spec';
 import { analyze } from '../tree';
-import { beh, el, heroAsset, landing, moodAsset, project } from './fixtures';
+import { beh, el, heroAsset, landing, moodAsset, project, screen } from './fixtures';
 
 const ids = (nodes: { el: { id: string } }[]) => nodes.map((n) => n.el.id);
 
 describe('containment tree', () => {
   it('nests by smallest containing container and keeps roots in reading order', () => {
-    const a = analyze(landing());
+    const a = analyze(screen(landing()));
     expect(ids(a.roots)).toEqual(['nav', 'hero', 'title', 'sub', 'cta']);
     const nav = a.byId.get('nav')!;
     expect(ids(nav.children)).toEqual(['logo', 'menu']);
@@ -30,7 +30,7 @@ describe('containment tree', () => {
       el('button', 'btn1', 160, 260, 100, 40, { text: 'Buy' }),
       el('icon', 'ico', 170, 268, 24, 24),
     ]);
-    const a = analyze(p);
+    const a = analyze(screen(p));
     expect(ids(a.roots)).toEqual(['list']);
     expect(ids(a.byId.get('list')!.children)).toEqual(['card1']);
     expect(ids(a.byId.get('card1')!.children)).toEqual(['img1', 'txt1', 'btn1']);
@@ -39,26 +39,26 @@ describe('containment tree', () => {
 
   it('breaks equal-box ties: the element behind (lower z) is the parent', () => {
     const p = project([el('card', 'front', 10, 10, 100, 100, { zIndex: 5 }), el('rect', 'back', 10, 10, 100, 100, { zIndex: 1 })]);
-    const a = analyze(p);
+    const a = analyze(screen(p));
     expect(ids(a.roots)).toEqual(['back']);
     expect(ids(a.byId.get('back')!.children)).toEqual(['front']);
   });
 
   it('allows 4px tolerance but not more', () => {
     const p = project([el('card', 'c', 20, 20, 200, 100), el('text', 'in', 17, 30, 50, 20), el('text', 'out', 14, 60, 50, 20)]);
-    const a = analyze(p);
+    const a = analyze(screen(p));
     expect(ids(a.byId.get('c')!.children)).toEqual(['in']);
     expect(a.byId.get('out')!.parent).toBeNull();
   });
 
   it('non-container types never become parents', () => {
     const p = project([el('paragraph', 'para', 0, 0, 300, 300, { text: 'x' }), el('text', 't', 10, 10, 50, 20)]);
-    expect(ids(analyze(p).roots)).toEqual(['para', 't']);
+    expect(ids(analyze(screen(p)).roots)).toEqual(['para', 't']);
   });
 
   it('excludes elements fully outside the frame but keeps sticky notes beside it', () => {
     const p = project([el('rect', 'gone', 500, 0, 50, 50), el('sticky-note', 's', 500, 100, 100, 100, { text: 'general' })]);
-    const a = analyze(p);
+    const a = analyze(screen(p));
     expect(a.offFrame.map((e) => e.id)).toEqual(['gone']);
     expect(a.stickies).toHaveLength(1);
     expect(a.stickies[0].target).toBeNull();
@@ -95,7 +95,7 @@ describe('reading order', () => {
   });
 
   it('marks multi-item rows in the tree', () => {
-    const a = analyze(landing());
+    const a = analyze(screen(landing()));
     const logo = a.byId.get('logo')!;
     expect(logo.rowStart?.map((n) => n.el.id)).toEqual(['logo', 'menu']);
   });
@@ -154,7 +154,7 @@ describe('asset filenames', () => {
 
 describe('behavior serialization', () => {
   const s = (b: Partial<Behavior> & Pick<Behavior, 'trigger' | 'effect'>, resolve?: (id: string) => string | undefined) =>
-    serializeBehavior(beh(b), resolve);
+    serializeBehavior(beh(b), { element: resolve, page: (id) => (id === 'pg2' ? '"Trail list"' : undefined) });
 
   it('formats presets with params', () => {
     expect(s({ trigger: 'load', effect: 'fade-in', params: { durationMs: 300, delayMs: 200 } })).toBe('on load → fade in (300ms, delay 200ms)');
@@ -180,6 +180,11 @@ describe('behavior serialization', () => {
     expect(s({ trigger: 'click', effect: 'open-modal', params: { targetId: 'm1' } }, resolve)).toBe('on click/tap → open modal "Sign up" (#7)');
     expect(s({ trigger: 'click', effect: 'open-modal', params: { targetLabel: 'Login' } })).toBe('on click/tap → open modal "Login"');
     expect(s({ trigger: 'click', effect: 'navigate', params: { targetLabel: 'Pricing' } })).toBe('on click/tap → navigate to "Pricing"');
+    expect(s({ trigger: 'click', effect: 'navigate', params: { targetPageId: 'pg2' } })).toBe('on click/tap → navigate to page "Trail list"');
+    // a deleted page falls back to the typed destination
+    expect(s({ trigger: 'click', effect: 'navigate', params: { targetPageId: 'gone', targetLabel: 'Old page' } })).toBe(
+      'on click/tap → navigate to "Old page"',
+    );
   });
 
   it('handles custom and mixed behaviors', () => {
@@ -206,7 +211,7 @@ describe('sticky notes', () => {
       el('sticky-note', 'near', 190, 560, 100, 60, { text: 'near button' }),
       el('sticky-note', 'far', 600, 400, 100, 60, { text: 'far away' }),
     ]);
-    const a = analyze(p);
+    const a = analyze(screen(p));
     const target = (id: string) => a.stickies.find((s) => s.el.id === id)!.target?.el.id ?? null;
     expect(target('inside')).toBe('card');
     expect(target('near')).toBe('btn');
@@ -263,7 +268,8 @@ describe('spec.md', () => {
     const spec = buildSpec(p);
     const json = buildDesignJson(p, spec);
     expect(json.project.assets[0]).toMatchObject({ filename: 'hero-mountains.jpg', path: 'assets/hero-mountains.jpg' });
-    expect(json.refs.cta).toBe(7);
+    expect(json.pages[0].refs.cta).toBe(7);
+    expect(json.pages[0].image).toBe('wireframe.png');
     expect(JSON.stringify(json)).not.toContain('blob:');
   });
 });

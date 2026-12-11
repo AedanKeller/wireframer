@@ -70,7 +70,7 @@ export async function importImageFile(file: File, at?: { x: number; y: number })
     w: Math.round(w),
     h,
     rotation: 0,
-    zIndex: maxZ(p) + 1,
+    zIndex: maxZ() + 1,
     label: '',
     note: '',
     behaviors: [],

@@ -16,10 +16,16 @@ function ms(n: number) {
 
 const q = (s: string) => `"${s.replace(/\s+/g, ' ').trim().replace(/"/g, '\\"')}"`;
 
-/** Resolves an element id to a short reference like `"Sign up" (#7)`. */
-export type TargetResolver = (id: string) => string | undefined;
+/**
+ * Turn ids in behavior params into readable references:
+ * element → `"Sign up" (#7)`, page → `"Trail list"`.
+ */
+export interface Resolvers {
+  element?: (id: string) => string | undefined;
+  page?: (id: string) => string | undefined;
+}
 
-function effectPhrase(b: Behavior, resolve: TargetResolver): string {
+function effectPhrase(b: Behavior, resolve: Resolvers): string {
   const p = b.params;
   switch (b.effect) {
     case 'fade-in':
@@ -37,11 +43,14 @@ function effectPhrase(b: Behavior, resolve: TargetResolver): string {
     case 'autoplay-carousel':
       return 'auto-play carousel';
     case 'open-modal': {
-      const t = (p.targetId && resolve(p.targetId)) || (p.targetLabel ? q(p.targetLabel) : '');
+      const t = (p.targetId && resolve.element?.(p.targetId)) || (p.targetLabel ? q(p.targetLabel) : '');
       return t ? `open modal ${t}` : 'open modal';
     }
-    case 'navigate':
+    case 'navigate': {
+      const page = p.targetPageId && resolve.page?.(p.targetPageId);
+      if (page) return `navigate to page ${page}`;
       return p.targetLabel?.trim() ? `navigate to ${q(p.targetLabel)}` : 'navigate';
+    }
     case 'expand-collapse':
       return 'expand/collapse';
     case 'loading-skeleton':
@@ -68,7 +77,7 @@ function paramList(b: Behavior): string[] {
  *   on load → fade in (300ms, delay 200ms) — "only first visit"
  *   custom → "Pulses gently every few seconds until tapped"
  */
-export function serializeBehavior(b: Behavior, resolve: TargetResolver = () => undefined): string {
+export function serializeBehavior(b: Behavior, resolve: Resolvers = {}): string {
   const desc = b.description.trim();
   const trigger = TRIGGER_PHRASE[b.trigger];
   if (b.effect === 'custom') {

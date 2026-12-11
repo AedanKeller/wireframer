@@ -1,5 +1,5 @@
 import { CONTAINER_TYPES } from '../model/defaults';
-import type { Project, WElement } from '../model/types';
+import type { Frame, WElement } from '../model/types';
 import { aabb, area, boxDistance, center, contains, containsPoint, intersects, type Box } from './geometry';
 import { groupRows } from './order';
 
@@ -47,7 +47,7 @@ function compareKey(a: { el: WElement; box: Box }, b: { el: WElement; box: Box }
   return a.el.id < b.el.id ? 1 : a.el.id > b.el.id ? -1 : 0;
 }
 
-export function analyze(project: Pick<Project, 'frame' | 'elements'>): Analysis {
+export function analyze(project: { frame: Pick<Frame, 'width' | 'height'>; elements: WElement[] }): Analysis {
   const frameBox: Box = { x: 0, y: 0, w: project.frame.width, h: project.frame.height };
   const items = project.elements.map((el) => ({ el, box: aabb(el) }));
 

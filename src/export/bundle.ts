@@ -3,13 +3,16 @@ import type { Project } from '../model/types';
 import { assetBlob } from '../storage/blobs';
 import { renderFramePng } from './rasterize';
 import { buildDesignJson, buildSpec } from './spec';
+import { slugify } from './slug';
 
 export async function buildExportZip(project: Project): Promise<{ blob: Blob; warnings: string[] }> {
   const spec = buildSpec(project);
   const zip = new JSZip();
-  const [png, annotated] = await Promise.all([renderFramePng(project), renderFramePng(project, spec.refs)]);
-  zip.file('wireframe.png', png);
-  zip.file('wireframe-annotated.png', annotated);
+  for (const ps of spec.pages) {
+    const [png, annotated] = await Promise.all([renderFramePng(project, ps.page), renderFramePng(project, ps.page, ps.refs)]);
+    zip.file(ps.image, png);
+    zip.file(ps.annotatedImage, annotated);
+  }
   zip.file('spec.md', spec.markdown);
   zip.file('design.json', JSON.stringify(buildDesignJson(project, spec), null, 2));
   const warnings = [...spec.warnings];
@@ -23,15 +26,7 @@ export async function buildExportZip(project: Project): Promise<{ blob: Blob; wa
 }
 
 export function slug(name: string) {
-  return (
-    name
-      .normalize('NFKD')
-      .replace(/[̀-ͯ]/g, '')
-      .toLowerCase()
-      .replace(/[^a-z0-9]+/g, '-')
-      .replace(/^-|-$/g, '')
-      .slice(0, 50) || 'wireframe'
-  );
+  return slugify(name, 'wireframe');
 }
 
 export function downloadBlob(blob: Blob, filename: string) {

@@ -1,35 +1,55 @@
-import { makeBehavior, makeElement, newId } from '../model/defaults';
-import type { Asset, Behavior, ElementType, Frame, Project, Theme, WElement } from '../model/types';
-import { commit, getState, setState } from './store';
+import { makeBehavior, makeElement, newId, newPage, nextPageName } from '../model/defaults';
+import type { Asset, Behavior, ElementType, Frame, Page, Project, Theme, WElement } from '../model/types';
+import { commit, currentPage, getState, setState } from './store';
 
-export function maxZ(p: Project) {
-  return p.elements.reduce((m, e) => Math.max(m, e.zIndex), 0);
+// ---------------- page-scoped element helpers ----------------
+
+/** Elements of the page being edited. */
+export function pageElements(): WElement[] {
+  return currentPage().elements;
+}
+
+export function maxZ(els: WElement[] = pageElements()) {
+  return els.reduce((m, e) => Math.max(m, e.zIndex), 0);
 }
 
 export function getElement(id: string): WElement | undefined {
-  return getState().project.elements.find((e) => e.id === id);
+  return pageElements().find((e) => e.id === id);
 }
 
 export function selectedElements(): WElement[] {
-  const { project, selection } = getState();
-  const set = new Set(selection);
-  return project.elements.filter((e) => set.has(e.id));
+  const set = new Set(getState().selection);
+  return pageElements().filter((e) => set.has(e.id));
+}
+
+/** Replace one page's elements (the current page by default). Returns `p` unchanged if `fn` returns the same array. */
+export function editPage(p: Project, fn: (els: WElement[]) => WElement[], pageId = getState().pageId): Project {
+  let i = p.pages.findIndex((pg) => pg.id === pageId);
+  if (i < 0) i = 0;
+  const pg = p.pages[i];
+  const elements = fn(pg.elements);
+  if (elements === pg.elements) return p;
+  const pages = [...p.pages];
+  pages[i] = { ...pg, elements };
+  return { ...p, pages };
 }
 
 export function mapElements(p: Project, ids: Iterable<string>, fn: (e: WElement) => WElement): Project {
   const set = new Set(ids);
-  let changed = false;
-  const elements = p.elements.map((e) => {
-    if (!set.has(e.id)) return e;
-    const n = fn(e);
-    if (n !== e) changed = true;
-    return n;
+  return editPage(p, (els) => {
+    let changed = false;
+    const next = els.map((e) => {
+      if (!set.has(e.id)) return e;
+      const n = fn(e);
+      if (n !== e) changed = true;
+      return n;
+    });
+    return changed ? next : els;
   });
-  return changed ? { ...p, elements } : p;
 }
 
 export function addElements(els: WElement[], select = true) {
-  commit((p) => ({ ...p, elements: [...p.elements, ...els] }), undefined, select ? { selection: els.map((e) => e.id) } : {});
+  commit((p) => editPage(p, (cur) => [...cur, ...els]), undefined, select ? { selection: els.map((e) => e.id) } : {});
 }
 
 /**
@@ -38,7 +58,7 @@ export function addElements(els: WElement[], select = true) {
  */
 export function placeElement(type: ElementType, at: { x: number; y: number }, opts: { dock?: boolean } = {}): WElement {
   const p = getState().project;
-  const el = makeElement(type, at, maxZ(p) + 1);
+  const el = makeElement(type, at, maxZ() + 1);
   if (type === 'navbar' || type === 'tabbar') {
     el.x = 0;
     el.w = p.frame.width;
@@ -51,13 +71,13 @@ export function placeElement(type: ElementType, at: { x: number; y: number }, op
 
 /**
  * Where a palette click should put a new element: horizontally centered in the
- * frame, 16px below the most recently added element so screens stack top-down.
+ * frame, below the most recently added element so screens stack top-down.
  * Falls back to `fallback` (the visible center) when there is no room left.
  */
 export function flowPosition(w: number, h: number, fallback: { x: number; y: number }): { x: number; y: number } {
   const p = getState().project;
   const snap = (v: number) => (getState().gridSnap ? Math.round(v / 8) * 8 : Math.round(v));
-  const inFrame = p.elements.filter(
+  const inFrame = pageElements().filter(
     (e) => e.type !== 'sticky-note' && e.type !== 'freehand' && e.type !== 'tabbar' && e.x < p.frame.width && e.y < p.frame.height && e.x + e.w > 0,
   );
   const last = inFrame.sort((a, b) => b.zIndex - a.zIndex)[0];
@@ -82,22 +102,22 @@ export function deleteSelected() {
   const sel = new Set(getState().selection);
   if (!sel.size) return;
   commit(
-    (p) => ({
-      ...p,
-      // also drop open-modal links pointing at removed elements
-      elements: p.elements
-        .filter((e) => !sel.has(e.id))
-        .map((e) =>
-          e.behaviors.some((b) => b.params.targetId && sel.has(b.params.targetId))
-            ? {
-                ...e,
-                behaviors: e.behaviors.map((b) =>
-                  b.params.targetId && sel.has(b.params.targetId) ? { ...b, params: { ...b.params, targetId: undefined } } : b,
-                ),
-              }
-            : e,
-        ),
-    }),
+    (p) =>
+      editPage(p, (els) =>
+        els
+          .filter((e) => !sel.has(e.id))
+          // drop open-modal links pointing at removed elements
+          .map((e) =>
+            e.behaviors.some((b) => b.params.targetId && sel.has(b.params.targetId))
+              ? {
+                  ...e,
+                  behaviors: e.behaviors.map((b) =>
+                    b.params.targetId && sel.has(b.params.targetId) ? { ...b, params: { ...b.params, targetId: undefined } } : b,
+                  ),
+                }
+              : e,
+          ),
+      ),
     undefined,
     { selection: [], editingId: null },
   );
@@ -118,7 +138,7 @@ export function cloneElement(e: WElement, dx: number, dy: number, z: number): WE
 export function duplicateSelected(offset = 16) {
   const els = selectedElements().sort((a, b) => a.zIndex - b.zIndex);
   if (!els.length) return;
-  let z = maxZ(getState().project);
+  let z = maxZ();
   addElements(els.map((e) => cloneElement(e, offset, offset, ++z)));
 }
 
@@ -128,13 +148,13 @@ export function copySelected() {
 }
 export function paste() {
   if (!clipboard.length) return;
-  let z = maxZ(getState().project);
+  let z = maxZ();
   addElements(clipboard.sort((a, b) => a.zIndex - b.zIndex).map((e) => cloneElement(e, 16, 16, ++z)));
   clipboard = clipboard.map((e) => ({ ...e, x: e.x + 16, y: e.y + 16 }));
 }
 
 export function selectAll() {
-  setState({ selection: getState().project.elements.map((e) => e.id), editingId: null });
+  setState({ selection: pageElements().map((e) => e.id), editingId: null });
 }
 
 export function nudge(dx: number, dy: number) {
@@ -145,17 +165,121 @@ export function nudge(dx: number, dy: number) {
 export function reorder(dir: 1 | -1) {
   const sel = new Set(getState().selection);
   if (!sel.size) return;
+  commit((p) =>
+    editPage(p, (els) => {
+      const sorted = [...els].sort((a, b) => a.zIndex - b.zIndex);
+      const idx = sorted.map((e, i) => (sel.has(e.id) ? i : -1)).filter((i) => i >= 0);
+      const order = dir === 1 ? [...idx].reverse() : idx;
+      for (const i of order) {
+        const j = i + dir;
+        if (j < 0 || j >= sorted.length || sel.has(sorted[j].id)) continue;
+        [sorted[i], sorted[j]] = [sorted[j], sorted[i]];
+      }
+      const z = new Map(sorted.map((e, i) => [e.id, i + 1]));
+      return els.map((e) => (e.zIndex === z.get(e.id) ? e : { ...e, zIndex: z.get(e.id)! }));
+    }),
+  );
+}
+
+// ---------------- pages ----------------
+
+export function switchPage(pageId: string) {
+  if (pageId === getState().pageId) return;
+  setState({ pageId, selection: [], editingId: null, tool: 'select' });
+}
+
+/** Add a page after the current one. Switches to it unless `stay`. */
+export function addPage(name?: string, opts: { stay?: boolean } = {}): Page {
+  const { project, pageId } = getState();
+  const page = newPage(name?.trim() || nextPageName(project.pages));
+  commit(
+    (p) => {
+      const i = p.pages.findIndex((x) => x.id === pageId);
+      const pages = [...p.pages];
+      pages.splice(i + 1, 0, page);
+      return { ...p, pages };
+    },
+    undefined,
+    opts.stay ? {} : { pageId: page.id, selection: [], editingId: null },
+  );
+  return page;
+}
+
+export function renamePage(id: string, name: string, coalesceKey?: string) {
+  commit((p) => ({ ...p, pages: p.pages.map((pg) => (pg.id === id ? { ...pg, name } : pg)) }), coalesceKey);
+}
+
+export function duplicatePage(id: string) {
+  const src = getState().project.pages.find((p) => p.id === id);
+  if (!src) return;
+  const idMap = new Map(src.elements.map((e) => [e.id, newId()]));
+  const elements = src.elements.map((e) => ({
+    ...cloneElement(e, 0, 0, e.zIndex),
+    id: idMap.get(e.id)!,
+  }));
+  // keep in-page links (open modal) pointing at the copies
+  for (const e of elements)
+    e.behaviors = e.behaviors.map((b) =>
+      b.params.targetId && idMap.has(b.params.targetId) ? { ...b, params: { ...b.params, targetId: idMap.get(b.params.targetId) } } : b,
+    );
+  const names = new Set(getState().project.pages.map((p) => p.name.toLowerCase()));
+  let name = `${src.name} copy`;
+  for (let i = 2; names.has(name.toLowerCase()); i++) name = `${src.name} copy ${i}`;
+  const page: Page = { id: newId('pg'), name, elements };
+  commit(
+    (p) => {
+      const i = p.pages.findIndex((x) => x.id === id);
+      const pages = [...p.pages];
+      pages.splice(i + 1, 0, page);
+      return { ...p, pages };
+    },
+    undefined,
+    { pageId: page.id, selection: [], editingId: null },
+  );
+}
+
+/** Delete a page (never the last one). Links to it become free-text destinations. */
+export function deletePage(id: string) {
+  const { project, pageId } = getState();
+  if (project.pages.length <= 1) return;
+  const i = project.pages.findIndex((p) => p.id === id);
+  if (i < 0) return;
+  const removed = project.pages[i];
+  const nextActive = id === pageId ? project.pages[i + 1]?.id ?? project.pages[i - 1].id : pageId;
+  commit(
+    (p) => ({
+      ...p,
+      pages: p.pages
+        .filter((pg) => pg.id !== id)
+        .map((pg) =>
+          pg.elements.some((e) => e.behaviors.some((b) => b.params.targetPageId === id))
+            ? {
+                ...pg,
+                elements: pg.elements.map((e) => ({
+                  ...e,
+                  behaviors: e.behaviors.map((b) =>
+                    b.params.targetPageId === id
+                      ? { ...b, params: { ...b.params, targetPageId: undefined, targetLabel: b.params.targetLabel || removed.name } }
+                      : b,
+                  ),
+                })),
+              }
+            : pg,
+        ),
+    }),
+    undefined,
+    { pageId: nextActive, selection: id === pageId ? [] : getState().selection, editingId: null },
+  );
+}
+
+export function movePage(id: string, dir: -1 | 1) {
   commit((p) => {
-    const sorted = [...p.elements].sort((a, b) => a.zIndex - b.zIndex);
-    const idx = sorted.map((e, i) => (sel.has(e.id) ? i : -1)).filter((i) => i >= 0);
-    const order = dir === 1 ? [...idx].reverse() : idx;
-    for (const i of order) {
-      const j = i + dir;
-      if (j < 0 || j >= sorted.length || sel.has(sorted[j].id)) continue;
-      [sorted[i], sorted[j]] = [sorted[j], sorted[i]];
-    }
-    const z = new Map(sorted.map((e, i) => [e.id, i + 1]));
-    return { ...p, elements: p.elements.map((e) => (e.zIndex === z.get(e.id) ? e : { ...e, zIndex: z.get(e.id)! })) };
+    const i = p.pages.findIndex((x) => x.id === id);
+    const j = i + dir;
+    if (i < 0 || j < 0 || j >= p.pages.length) return p;
+    const pages = [...p.pages];
+    [pages[i], pages[j]] = [pages[j], pages[i]];
+    return { ...p, pages };
   });
 }
 
@@ -196,7 +320,7 @@ export function renameProject(name: string) {
 
 export function addAssetWithElement(asset: Asset, el: WElement) {
   commit(
-    (p) => ({ ...p, assets: [...p.assets, asset], elements: [...p.elements, el] }),
+    (p) => editPage({ ...p, assets: [...p.assets, asset] }, (els) => [...els, el]),
     undefined,
     { selection: [el.id], tool: 'select' },
   );

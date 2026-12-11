@@ -249,3 +249,16 @@ The tests check the tree shape, the order, the filenames, the exact serialized b
 1. Build the "Done when" landing screen in the browser pane: hero image, a button with a hover-lift behavior, and the modern + minimalist theme.
 2. Export it, then inspect the zip contents and spec.md.
 3. Build a page from the bundle in a scratch folder to confirm that it uses the asset files, matches the layout, applies the behaviors and follows the theme.
+
+---
+
+## 11. Pages (added after v1)
+- `Project.pages: Page[]` (`{ id, name, elements }`) replaces `Project.elements`. All pages share the frame, theme and assets, and the first page is the start page. `version` is now 2.
+- **Migration** (`src/model/migrate.ts`): a v1 project's `elements` becomes a single page named "Home". It runs whenever a project loads, whether from IndexedDB, a saved .zip or an exported bundle.
+- **Editor:** `EditorState.pageId` is the page being edited. Element actions act on that page. Each undo snapshot records the page it was taken on, so undo and redo jump back to it.
+- **Navigate behavior:** gains `params.targetPageId`; free text in `targetLabel` is still available for destinations outside the project. When a page is deleted, links to it turn into its name as free text.
+- **Export:** a single page keeps exactly the v1 output. With several pages:
+  - images go in `wireframes/NN-<slug>.png` and `wireframes/NN-<slug>-annotated.png`
+  - the spec adds a Pages map, including any pages no other page links to
+  - each page gets its own Element tree, Behaviors, Sticky notes and Freehand subsections
+  - `design.json` lists each page's image paths and `#n` refs

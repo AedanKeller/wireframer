@@ -25,6 +25,8 @@ import { renameAssetFilename } from '../export/assets';
 import { elementName } from '../export/spec';
 import {
   addBehavior,
+  addPage,
+  switchPage,
   deleteSelected,
   duplicateSelected,
   removeBehavior,
@@ -33,12 +35,12 @@ import {
   updateElement,
   updateTheme,
 } from '../store/actions';
-import { breakCoalesce, setState, useStore, type PanelTab } from '../store/store';
+import { breakCoalesce, currentPage, setState, useStore, type PanelTab } from '../store/store';
 
 export function RightPanel() {
   const tab = useStore((s) => s.panelTab);
   const selection = useStore((s) => s.selection);
-  const elements = useStore((s) => s.project.elements);
+  const elements = useStore((s) => currentPage(s).elements);
   const selected = useMemo(() => elements.filter((e) => selection.includes(e.id)), [elements, selection]);
   const single = selected.length === 1 ? selected[0] : null;
   const tabs: { id: PanelTab; label: string }[] = [
@@ -297,7 +299,7 @@ function defaultEffectFor(el: WElement): Effect {
 }
 
 function BehaviorCard({ el, b }: { el: WElement; b: Behavior }) {
-  const elements = useStore((s) => s.project.elements);
+  const elements = useStore((s) => currentPage(s).elements);
   const info = EFFECT_INFO[b.effect];
   const key = `${el.id}:${b.id}`;
   const set = (patch: Partial<Behavior>, k: string) => updateBehavior(el.id, b.id, patch, `${key}:${k}`);
@@ -384,15 +386,8 @@ function BehaviorCard({ el, b }: { el: WElement; b: Behavior }) {
               </select>
             </Field>
           )}
-          {info.params.includes('targetLabel') && (
-            <Field label="Destination">
-              <input
-                value={b.params.targetLabel ?? ''}
-                placeholder="e.g. Pricing page"
-                onChange={(e) => setParam({ targetLabel: e.target.value }, 'dest')}
-                onBlur={breakCoalesce}
-              />
-            </Field>
+          {info.params.includes('targetPageId') && (
+            <PagePicker value={b.params} onChange={(patch) => setParam(patch, 'dest')} />
           )}
         </div>
       )}
@@ -404,6 +399,69 @@ function BehaviorCard({ el, b }: { el: WElement; b: Behavior }) {
         onChange={(e) => set({ description: e.target.value }, 'desc')}
         onBlur={breakCoalesce}
       />
+    </div>
+  );
+}
+
+/** Navigate target: a page of this project, a new page, or a free-text destination. */
+function PagePicker({
+  value,
+  onChange,
+}: {
+  value: Behavior['params'];
+  onChange: (patch: Partial<Behavior['params']>) => void;
+}) {
+  const pages = useStore((s) => s.project.pages);
+  const pageId = useStore((s) => s.pageId);
+  const target = pages.find((p) => p.id === value.targetPageId);
+  const [other, setOther] = useState(!target && !!value.targetLabel);
+  const selectValue = target ? target.id : other ? '__other' : '';
+  return (
+    <div className="field page-picker">
+      <span className="field-label">Destination page</span>
+      <div className="row">
+        <select
+          value={selectValue}
+          onChange={(e) => {
+            const v = e.target.value;
+            if (v === '__new') {
+              const page = addPage(undefined, { stay: true });
+              setOther(false);
+              onChange({ targetPageId: page.id, targetLabel: '' });
+            } else if (v === '__other') {
+              setOther(true);
+              onChange({ targetPageId: undefined });
+            } else {
+              setOther(false);
+              onChange({ targetPageId: v || undefined, targetLabel: '' });
+            }
+          }}
+        >
+          <option value="">Choose a page…</option>
+          {pages
+            .filter((p) => p.id !== pageId)
+            .map((p) => (
+              <option key={p.id} value={p.id}>
+                {p.name || 'Untitled page'}
+              </option>
+            ))}
+          <option value="__new">+ New page</option>
+          <option value="__other">Other (type a destination)</option>
+        </select>
+        {target && (
+          <button title={`Open “${target.name}”`} onClick={() => switchPage(target.id)}>
+            Open →
+          </button>
+        )}
+      </div>
+      {other && !target && (
+        <input
+          value={value.targetLabel ?? ''}
+          placeholder="e.g. Pricing page, or an external site"
+          onChange={(e) => onChange({ targetLabel: e.target.value })}
+          onBlur={breakCoalesce}
+        />
+      )}
     </div>
   );
 }

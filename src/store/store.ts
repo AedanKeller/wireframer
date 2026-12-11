@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from 'react';
 import { newProject } from '../model/defaults';
-import type { Project } from '../model/types';
+import type { Page, Project } from '../model/types';
 
 export type Tool =
   | 'select'
@@ -16,6 +16,8 @@ export type PanelTab = 'element' | 'behaviors' | 'theme';
 
 export interface EditorState {
   project: Project;
+  /** Page being edited. */
+  pageId: string;
   selection: string[];
   tool: Tool;
   gridSnap: boolean;
@@ -27,8 +29,10 @@ export interface EditorState {
   fitRequest: number;
 }
 
+const initialProject = newProject();
 let state: EditorState = {
-  project: newProject(),
+  project: initialProject,
+  pageId: initialProject.pages[0].id,
   selection: [],
   tool: 'select',
   gridSnap: true,
@@ -59,6 +63,11 @@ export function setState(patch: Partial<EditorState>) {
   emit();
 }
 
+/** The page being edited (falls back to the first page). */
+export function currentPage(s: EditorState = state): Page {
+  return s.project.pages.find((p) => p.id === s.pageId) ?? s.project.pages[0];
+}
+
 /** Selector must return a stable reference (a slice of state or a primitive). */
 export function useStore<T>(selector: (s: EditorState) => T): T {
   return useSyncExternalStore(subscribe, () => selector(state));
@@ -66,7 +75,8 @@ export function useStore<T>(selector: (s: EditorState) => T): T {
 
 // ---------------- history ----------------
 
-type Snapshot = Pick<Project, 'name' | 'frame' | 'theme' | 'elements' | 'assets'>;
+/** `pageId` is the page that was active, so undo/redo can return the user to it. */
+type Snapshot = Pick<Project, 'name' | 'frame' | 'theme' | 'pages' | 'assets'> & { pageId: string };
 
 const MAX_HISTORY = 100;
 const past: Snapshot[] = [];
@@ -76,11 +86,11 @@ let gestureStart: Snapshot | null = null;
 
 function snap(p: Project): Snapshot {
   // Project data is treated as immutable, so references are enough.
-  return { name: p.name, frame: p.frame, theme: p.theme, elements: p.elements, assets: p.assets };
+  return { name: p.name, frame: p.frame, theme: p.theme, pages: p.pages, assets: p.assets, pageId: state.pageId };
 }
 
 function sameSnap(a: Snapshot, b: Snapshot) {
-  return a.name === b.name && a.frame === b.frame && a.theme === b.theme && a.elements === b.elements && a.assets === b.assets;
+  return a.name === b.name && a.frame === b.frame && a.theme === b.theme && a.pages === b.pages && a.assets === b.assets;
 }
 
 function pushPast(s: Snapshot) {
@@ -138,26 +148,36 @@ export function endGesture() {
   syncFlags();
 }
 
-function restore(s: Snapshot) {
-  const p = { ...state.project, ...s };
-  const ids = new Set(p.elements.map((e) => e.id));
-  syncFlags({ project: p, selection: state.selection.filter((id) => ids.has(id)), editingId: null });
+function restore(s: Snapshot, pageId: string) {
+  const { pageId: _ignored, ...data } = s;
+  const p = { ...state.project, ...data };
+  // Show the page the undone/redone change happened on.
+  const page = p.pages.find((x) => x.id === pageId) ?? p.pages.find((x) => x.id === state.pageId) ?? p.pages[0];
+  const ids = new Set(page.elements.map((e) => e.id));
+  const samePage = page.id === state.pageId;
+  syncFlags({
+    project: p,
+    pageId: page.id,
+    selection: samePage ? state.selection.filter((id) => ids.has(id)) : [],
+    editingId: null,
+  });
 }
 
 export function undo() {
   const prev = past.pop();
   if (!prev) return;
-  future.push(snap(state.project));
+  const cur = snap(state.project);
+  future.push({ ...cur, pageId: prev.pageId });
   lastKey = null;
-  restore(prev);
+  restore(prev, prev.pageId);
 }
 
 export function redo() {
   const next = future.pop();
   if (!next) return;
-  past.push(snap(state.project));
+  past.push({ ...snap(state.project), pageId: next.pageId });
   lastKey = null;
-  restore(next);
+  restore(next, next.pageId);
 }
 
 /** Replace the whole project (open / new) and reset history. */
@@ -168,6 +188,7 @@ export function loadProject(p: Project) {
   gestureStart = null;
   setState({
     project: p,
+    pageId: p.pages[0].id,
     selection: [],
     editingId: null,
     canUndo: false,

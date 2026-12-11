@@ -1,9 +1,10 @@
 import JSZip from 'jszip';
 import { newId, newProject } from '../model/defaults';
-import type { Asset, Project, WElement } from '../model/types';
+import type { Asset, Project } from '../model/types';
 import { exportAssetPaths } from '../export/assets';
 import { assetBlob, loadAssetBlobs, storeAssetBlob } from './blobs';
-import { deleteBlob, deleteProjectRecord, getProject, listProjects, putProject } from './db';
+import { deleteBlob, deleteProjectRecord, getProject, listProjects as listProjectRecords, putProject } from './db';
+import { allElements, migrateProject } from '../model/migrate';
 import { getState, loadProject, subscribe } from '../store/store';
 
 const LAST_KEY = 'wireframer:lastProjectId';
@@ -35,21 +36,12 @@ export async function deleteProject(id: string) {
   }
 }
 
-export { listProjects };
 
-/** Fill defaults for fields that older or hand-edited files may lack. */
-function migrate(p: Project): Project {
-  const loose = p as Partial<Project>;
-  return {
-    ...newProject(),
-    ...p,
-    theme: { styles: [], vibe: '', ...(loose.theme as Partial<Project['theme']>) },
-    elements: (loose.elements ?? []).map((e) => {
-      const le = e as Partial<WElement>;
-      return { ...e, rotation: le.rotation ?? 0, label: le.label ?? '', note: le.note ?? '', behaviors: le.behaviors ?? [] };
-    }),
-    assets: loose.assets ?? [],
-  };
+const migrate = migrateProject;
+
+/** Stored projects, upgraded to the current shape, most recent first. */
+export async function listProjects(): Promise<Project[]> {
+  return (await listProjectRecords()).map(migrateProject);
 }
 
 let saveTimer: ReturnType<typeof setTimeout> | undefined;
@@ -93,7 +85,7 @@ export async function initPersistence() {
 
 /** Save the project as a .zip: design.json + assets/ (same layout as the AI bundle). */
 export async function saveProjectZip(project: Project): Promise<Blob> {
-  const used = new Set(project.elements.filter((e) => e.assetId).map((e) => e.assetId!));
+  const used = new Set(allElements(project).flatMap((e) => (e.assetId ? [e.assetId] : [])));
   const paths = exportAssetPaths(project.assets, used);
   const zip = new JSZip();
   zip.file(
@@ -101,7 +93,7 @@ export async function saveProjectZip(project: Project): Promise<Blob> {
     JSON.stringify(
       {
         format: 'wireframer/design',
-        version: 1,
+        version: 2,
         project: { ...project, assets: project.assets.filter((a) => used.has(a.id)).map((a) => ({ ...a, path: paths.get(a.id) })) },
       },
       null,
@@ -122,8 +114,8 @@ export async function openProjectZip(file: Blob): Promise<void> {
   if (!json) throw new Error('No design.json found in this zip.');
   const root = json.name.replace(/design\.json$/, '');
   const data = JSON.parse(await json.async('string'));
-  const raw: Project & { assets: (Asset & { path?: string | null })[] } = data.project ?? data;
-  if (!raw || !Array.isArray(raw.elements)) throw new Error('design.json is not a wireframer project.');
+  const raw = (data.project ?? data) as Project & { elements?: unknown; assets: (Asset & { path?: string | null })[] };
+  if (!raw || (!Array.isArray(raw.pages) && !Array.isArray(raw.elements))) throw new Error('design.json is not a wireframer project.');
 
   // Fresh ids so re-opening the same file never collides with an existing project's blobs.
   const idMap = new Map<string, string>();
@@ -138,13 +130,17 @@ export async function openProjectZip(file: Blob): Promise<void> {
     const { path: _path, ...rest } = a;
     assets.push({ ...rest, id });
   }
-  const project = migrate({
-    ...raw,
+  const upgraded = migrateProject(raw);
+  const project: Project = {
+    ...upgraded,
     id: newId('p'),
     assets,
-    elements: raw.elements.map((e) => (e.assetId ? { ...e, assetId: idMap.get(e.assetId) ?? e.assetId } : e)),
+    pages: upgraded.pages.map((pg) => ({
+      ...pg,
+      elements: pg.elements.map((e) => (e.assetId ? { ...e, assetId: idMap.get(e.assetId) ?? e.assetId } : e)),
+    })),
     updatedAt: Date.now(),
-  });
+  };
   await putProject(project);
   loadProject(project);
   localStorage.setItem(LAST_KEY, project.id);
